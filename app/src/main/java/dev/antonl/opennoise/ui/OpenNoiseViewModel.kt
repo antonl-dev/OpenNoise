@@ -8,6 +8,7 @@ import dev.antonl.opennoise.audio.AudioPreviewPlayer
 import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.data.PreviewRepository
 import dev.antonl.opennoise.model.AppSettings
+import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
@@ -75,8 +76,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _cameraTarget = MutableStateFlow<Genre?>(null)
     val cameraTarget: StateFlow<Genre?> = _cameraTarget.asStateFlow()
 
-    private val _previewTrack = MutableStateFlow<PreviewTrack?>(null)
-    val previewTrack: StateFlow<PreviewTrack?> = _previewTrack.asStateFlow()
+    private val _previewTracks = MutableStateFlow<List<PreviewTrack>>(emptyList())
+    val previewTracks: StateFlow<List<PreviewTrack>> = _previewTracks.asStateFlow()
+
+    private val _trackIndex = MutableStateFlow(0)
+    val trackIndex: StateFlow<Int> = _trackIndex.asStateFlow()
+
+    val previewTrack: StateFlow<PreviewTrack?> = combine(_previewTracks, _trackIndex) { tracks, idx ->
+        tracks.getOrNull(idx)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _isLoadingPreview = MutableStateFlow(false)
     val isLoadingPreview: StateFlow<Boolean> = _isLoadingPreview.asStateFlow()
@@ -143,8 +151,25 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         audioPlayer.stop()
         _selectedGenre.value = null
         _nearbyGenres.value = emptyList()
-        _previewTrack.value = null
+        _previewTracks.value = emptyList()
+        _trackIndex.value = 0
         _isLoadingPreview.value = false
+    }
+
+    fun nextTrack() {
+        val tracks = _previewTracks.value
+        if (tracks.size <= 1) return
+        val next = (_trackIndex.value + 1) % tracks.size
+        _trackIndex.value = next
+        audioPlayer.playUrl(tracks[next].previewUrl, autoPlay = true)
+    }
+
+    fun previousTrack() {
+        val tracks = _previewTracks.value
+        if (tracks.size <= 1) return
+        val prev = if (_trackIndex.value - 1 < 0) tracks.lastIndex else _trackIndex.value - 1
+        _trackIndex.value = prev
+        audioPlayer.playUrl(tracks[prev].previewUrl, autoPlay = true)
     }
 
     private fun computeNearbyGenres(target: Genre) {
@@ -169,21 +194,33 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private fun fetchAndPlayPreview(genre: Genre) {
         previewJob?.cancel()
         audioPlayer.stop()
-        _previewTrack.value = null
+        _previewTracks.value = emptyList()
+        _trackIndex.value = 0
         _isLoadingPreview.value = true
 
         previewJob = viewModelScope.launch {
             val currentSettings = _settings.value
-            val track = runCatching {
-                previewRepository.findPreviewForGenre(genre.name, currentSettings.previewSource)
-            }.getOrNull()
+            val tracks = runCatching {
+                previewRepository.findPreviewsForGenre(
+                    genreName = genre.name,
+                    source = currentSettings.previewSource,
+                    era = currentSettings.eraFilter,
+                )
+            }.getOrDefault(emptyList())
 
             _isLoadingPreview.value = false
-            _previewTrack.value = track
-            if (track != null) {
-                audioPlayer.playUrl(track.previewUrl, autoPlay = currentSettings.autoPlayOnTap)
+            _previewTracks.value = tracks
+            _trackIndex.value = 0
+            val first = tracks.firstOrNull()
+            if (first != null) {
+                audioPlayer.playUrl(first.previewUrl, autoPlay = currentSettings.autoPlayOnTap)
             }
         }
+    }
+
+    fun updateEraFilter(era: EraFilter) {
+        updateSettings(_settings.value.copy(eraFilter = era))
+        _selectedGenre.value?.let { fetchAndPlayPreview(it) }
     }
 
     fun updateAutoPlay(enabled: Boolean) = updateSettings(_settings.value.copy(autoPlayOnTap = enabled))
@@ -201,6 +238,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .putString(KEY_PREVIEW_SOURCE, updated.previewSource.name)
             .putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
             .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
+            .putString(KEY_ERA_FILTER, updated.eraFilter.name)
             .apply()
     }
 
@@ -208,11 +246,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         val sourceName = prefs.getString(KEY_PREVIEW_SOURCE, PreviewSource.ITUNES_FIRST.name)
         val source = runCatching { PreviewSource.valueOf(sourceName ?: "") }
             .getOrDefault(PreviewSource.ITUNES_FIRST)
+        val eraName = prefs.getString(KEY_ERA_FILTER, EraFilter.ALL.name)
+        val era = runCatching { EraFilter.valueOf(eraName ?: "") }
+            .getOrDefault(EraFilter.ALL)
         return AppSettings(
             autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
             previewSource = source,
             showBackgroundDots = prefs.getBoolean(KEY_SHOW_DOTS, true),
             largeLabels = prefs.getBoolean(KEY_LARGE_LABELS, true),
+            eraFilter = era,
         )
     }
 
@@ -227,5 +269,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_PREVIEW_SOURCE = "preview_source"
         const val KEY_SHOW_DOTS = "show_dots"
         const val KEY_LARGE_LABELS = "large_labels"
+        const val KEY_ERA_FILTER = "era_filter"
     }
 }

@@ -2,6 +2,7 @@ package dev.antonl.opennoise.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -34,12 +35,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -56,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -74,9 +80,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antonl.opennoise.model.AppSettings
+import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Main screen combining the interactive genre map, search/favorites overlay, random jump, and mini-player.
@@ -93,11 +104,14 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val nearbyGenres by viewModel.nearbyGenres.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
+    val previewTracks by viewModel.previewTracks.collectAsState()
+    val trackIndex by viewModel.trackIndex.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
 
     var showSettings by remember { mutableStateOf(false) }
+    var showTimeTravel by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -160,6 +174,16 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                             }
                             IconButton(onClick = {
                                 focusManager.clearFocus()
+                                showTimeTravel = !showTimeTravel
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = "Time Travel",
+                                    tint = if (settings.eraFilter != EraFilter.ALL || showTimeTravel) Color(0xFFFFB74D) else Color(0xFF9AA3B2),
+                                )
+                            }
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
                                 viewModel.toggleShowFavorites()
                             }) {
                                 Icon(
@@ -189,6 +213,29 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            AnimatedVisibility(visible = showTimeTravel) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xEB161A22),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        items(EraFilter.entries) { era ->
+                            FilterChip(
+                                selected = settings.eraFilter == era,
+                                onClick = { viewModel.updateEraFilter(era) },
+                                label = { Text(era.label) },
+                            )
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(visible = searchResults.isNotEmpty() || (showFavorites && searchQuery.isEmpty())) {
@@ -255,7 +302,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 .navigationBarsPadding()
                 .padding(
                     end = 16.dp,
-                    bottom = if (selectedGenre != null) 216.dp else 20.dp,
+                    bottom = if (selectedGenre != null) 272.dp else 20.dp,
                 ),
         ) {
             Icon(
@@ -278,11 +325,15 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     isFavorite = genre.name in favoriteNames,
                     nearbyGenres = nearbyGenres,
                     previewTrack = previewTrack,
+                    trackCount = previewTracks.size,
+                    trackIndex = trackIndex,
                     isLoading = isLoadingPreview,
                     isPlaying = isPlaying,
                     onToggleFavorite = { viewModel.toggleFavorite(genre) },
                     onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
                     onTogglePlay = viewModel::togglePlayPause,
+                    onPreviousTrack = viewModel::previousTrack,
+                    onNextTrack = viewModel::nextTrack,
                     onClose = viewModel::clearSelection,
                     onOpenSpotify = {
                         openExternalSearch(
@@ -448,15 +499,21 @@ private fun GenrePreviewCard(
     isFavorite: Boolean,
     nearbyGenres: List<Genre>,
     previewTrack: PreviewTrack?,
+    trackCount: Int,
+    trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
     onToggleFavorite: () -> Unit,
     onSelectNearby: (Genre) -> Unit,
     onTogglePlay: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onNextTrack: () -> Unit,
     onClose: () -> Unit,
     onOpenSpotify: () -> Unit,
     onOpenYouTubeMusic: () -> Unit,
 ) {
+    val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(0xF5181C26),
@@ -469,12 +526,29 @@ private fun GenrePreviewCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(Color(genre.colorArgb)),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF232836)),
+                ) {
+                    if (artwork != null) {
+                        Image(
+                            bitmap = artwork,
+                            contentDescription = "Album artwork",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = Color(genre.colorArgb),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = genre.name,
@@ -486,7 +560,10 @@ private fun GenrePreviewCard(
                     )
                     val subtitle = when {
                         isLoading -> "Finding 30s preview..."
-                        previewTrack != null -> "${previewTrack.trackName} • ${previewTrack.artistName}"
+                        previewTrack != null -> {
+                            val yearTag = previewTrack.releaseYear?.let { " ($it)" } ?: ""
+                            "${previewTrack.trackName} • ${previewTrack.artistName}$yearTag"
+                        }
                         else -> "No preview found — open in streaming app"
                     }
                     Text(
@@ -498,7 +575,7 @@ private fun GenrePreviewCard(
                     )
                 }
 
-                IconButton(onClick = onToggleFavorite) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Favorite",
@@ -506,28 +583,66 @@ private fun GenrePreviewCard(
                     )
                 }
 
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.5.dp,
-                        color = Color(genre.colorArgb),
-                    )
-                } else if (previewTrack != null) {
-                    IconButton(onClick = onTogglePlay) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                        )
-                    }
-                }
-
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
                         tint = Color(0xFF8E96A4),
                     )
+                }
+            }
+
+            if (isLoading || previewTrack != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (isLoading) "Loading tracks..." else "Track ${trackIndex + 1} of $trackCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8E96A4),
+                    )
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(genre.colorArgb),
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onPreviousTrack,
+                                enabled = trackCount > 1,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Previous track",
+                                    tint = if (trackCount > 1) Color.White else Color(0xFF555B66),
+                                )
+                            }
+                            IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = onNextTrack,
+                                enabled = trackCount > 1,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = "Next track",
+                                    tint = if (trackCount > 1) Color.White else Color(0xFF555B66),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -583,6 +698,31 @@ private fun GenrePreviewCard(
             }
         }
     }
+}
+
+private val artworkCache = ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun rememberArtworkBitmap(url: String?): ImageBitmap? {
+    var bitmap by remember(url) { mutableStateOf(url?.let { artworkCache[it] }) }
+    LaunchedEffect(url) {
+        if (url == null || artworkCache.containsKey(url)) {
+            bitmap = url?.let { artworkCache[it] }
+            return@LaunchedEffect
+        }
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                URL(url).openStream().use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            artworkCache[url] = loaded
+            bitmap = loaded
+        }
+    }
+    return bitmap
 }
 
 @Composable

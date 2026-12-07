@@ -18,4 +18,6 @@ data class PreviewTrack(
     val trackName: String,
     val artistName: String,
     val previewUrl: String,
+    val artworkUrl: String? = null,
+    val releaseYear: Int? = null,
 )
