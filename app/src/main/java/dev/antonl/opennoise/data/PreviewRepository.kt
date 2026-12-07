@@ -59,8 +59,7 @@ class PreviewRepository {
     private fun queryItunes(term: String): List<PreviewTrack> {
         val query = URLEncoder.encode(term, "UTF-8")
         val body = httpGet("https://itunes.apple.com/search?term=$query&entity=song&limit=15")
-            ?: return emptyList()
-        val results = JSONObject(body).optJSONArray("results") ?: return emptyList()
+        val results = body?.let { JSONObject(it).optJSONArray("results") } ?: return emptyList()
 
         val tracks = mutableListOf<PreviewTrack>()
         for (i in 0 until results.length()) {
@@ -68,15 +67,13 @@ class PreviewRepository {
             val previewUrl = item.optString("previewUrl", "")
             if (previewUrl.isNotBlank()) {
                 val releaseDate = item.optString("releaseDate", "")
-                val year = releaseDate.take(4).toIntOrNull()
-                val art = item.optString("artworkUrl100", "").ifBlank { null }
                 tracks.add(
                     PreviewTrack(
                         trackName = item.optString("trackName", term),
                         artistName = item.optString("artistName", "Unknown Artist"),
                         previewUrl = previewUrl,
-                        artworkUrl = art,
-                        releaseYear = year,
+                        artworkUrl = item.optString("artworkUrl100", "").ifBlank { null },
+                        releaseYear = releaseDate.take(4).toIntOrNull(),
                     )
                 )
             }
@@ -86,8 +83,8 @@ class PreviewRepository {
 
     private fun queryDeezer(term: String): List<PreviewTrack> {
         val query = URLEncoder.encode(term, "UTF-8")
-        val body = httpGet("https://api.deezer.com/search?q=$query&limit=15") ?: return emptyList()
-        val data = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        val body = httpGet("https://api.deezer.com/search?q=$query&limit=15")
+        val data = body?.let { JSONObject(it).optJSONArray("data") } ?: return emptyList()
 
         val tracks = mutableListOf<PreviewTrack>()
         for (i in 0 until data.length()) {
@@ -96,13 +93,12 @@ class PreviewRepository {
             if (previewUrl.isNotBlank()) {
                 val artistName = item.optJSONObject("artist")?.optString("name", "Unknown Artist")
                     ?: "Unknown Artist"
-                val art = item.optJSONObject("album")?.optString("cover_medium", "")?.ifBlank { null }
                 tracks.add(
                     PreviewTrack(
                         trackName = item.optString("title", term),
                         artistName = artistName,
                         previewUrl = previewUrl,
-                        artworkUrl = art,
+                        artworkUrl = item.optJSONObject("album")?.optString("cover_medium", "")?.ifBlank { null },
                     )
                 )
             }

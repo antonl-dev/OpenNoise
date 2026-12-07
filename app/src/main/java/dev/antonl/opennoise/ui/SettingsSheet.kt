@@ -32,7 +32,7 @@ import dev.antonl.opennoise.model.MusicClient
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.ThemeMode
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     settings: AppSettings,
@@ -65,30 +65,8 @@ fun SettingsSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .padding(bottom = 16.dp),
         ) {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-
-            Column {
-                Text(
-                    text = "Theme",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            label = { Text(mode.label) },
-                        )
-                    }
-                }
-            }
-
+            Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            ThemeSelector(selected = settings.themeMode, onSelect = onThemeModeChange)
             SettingsToggleRow(
                 title = "Auto-play preview on tap",
                 subtitle = "Start playing 30s clips immediately when selecting a genre",
@@ -96,28 +74,7 @@ fun SettingsSheet(
                 secondaryText = secondaryText,
                 onCheckedChange = onAutoPlayChange,
             )
-
-            Column {
-                Text(
-                    text = "Preview audio source",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PreviewSource.entries.forEach { source ->
-                        FilterChip(
-                            selected = settings.previewSource == source,
-                            onClick = { onPreviewSourceChange(source) },
-                            label = { Text(source.label) },
-                        )
-                    }
-                }
-            }
-
+            PreviewSourceSelector(selected = settings.previewSource, onSelect = onPreviewSourceChange)
             SettingsToggleRow(
                 title = "Show background dots",
                 subtitle = "Display subtle dots for zoomed-out genres",
@@ -125,7 +82,6 @@ fun SettingsSheet(
                 secondaryText = secondaryText,
                 onCheckedChange = onShowDotsChange,
             )
-
             SettingsToggleRow(
                 title = "Larger genre tags",
                 subtitle = "Easier-to-tap labels on the map",
@@ -133,52 +89,81 @@ fun SettingsSheet(
                 secondaryText = secondaryText,
                 onCheckedChange = onLargeLabelsChange,
             )
-
-            Column {
-                Text(
-                    text = "Music app buttons",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    FilterChip(
-                        selected = settings.customClients == null,
-                        onClick = onResetClientsAuto,
-                        label = { Text("Auto (Installed)") },
-                    )
-                    MusicClient.entries.forEach { client ->
-                        FilterChip(
-                            selected = client in visibleClients && settings.customClients != null,
-                            onClick = { onToggleClient(client) },
-                            label = { Text(client.label) },
-                        )
-                    }
-                }
-            }
-
+            MusicClientsSelector(
+                isAuto = settings.customClients == null,
+                visibleClients = visibleClients,
+                onResetAuto = onResetClientsAuto,
+                onToggleClient = onToggleClient,
+            )
             HorizontalDivider(color = dividerColor)
+            AboutSection(secondaryText = secondaryText, onOpenGitHub = onOpenGitHub)
+        }
+    }
+}
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "OpenNoise v0.4.0 • GPL-3.0",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryText,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedButton(onClick = onOpenGitHub) {
-                    Text("View Source on GitHub")
-                }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    Column {
+        Text("Theme", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreviewSourceSelector(selected: PreviewSource, onSelect: (PreviewSource) -> Unit) {
+    Column {
+        Text("Preview audio source", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PreviewSource.entries.forEach { source ->
+                FilterChip(selected = selected == source, onClick = { onSelect(source) }, label = { Text(source.label) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MusicClientsSelector(
+    isAuto: Boolean,
+    visibleClients: List<MusicClient>,
+    onResetAuto: () -> Unit,
+    onToggleClient: (MusicClient) -> Unit,
+) {
+    Column {
+        Text("Music app buttons", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(selected = isAuto, onClick = onResetAuto, label = { Text("Auto (Installed)") })
+            MusicClient.entries.forEach { client ->
+                FilterChip(
+                    selected = client in visibleClients && !isAuto,
+                    onClick = { onToggleClient(client) },
+                    label = { Text(client.label) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutSection(secondaryText: Color, onOpenGitHub: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("OpenNoise v0.4.0 • GPL-3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryText,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedButton(onClick = onOpenGitHub) { Text("View Source on GitHub") }
     }
 }
 
@@ -198,16 +183,8 @@ private fun SettingsToggleRow(
             .padding(vertical = 2.dp),
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryText,
-            )
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = secondaryText)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }

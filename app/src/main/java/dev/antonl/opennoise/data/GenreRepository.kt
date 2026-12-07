@@ -80,54 +80,71 @@ class GenreRepository(private val context: Context) {
         val halfHeightPx = 34f
 
         // Spatial hash of already-placed labels for fast O(1) neighbor checks
-        val cellW = 350f
-        val cellH = 350f
-        val cols = (WORLD_WIDTH / cellW).toInt() + 2
-        val rows = (WORLD_HEIGHT / cellH).toInt() + 2
-        val placedInCell = Array(cols * rows) { mutableListOf<Int>() }
-
+        val grid = LodGrid(genres, halfWidthsPx, halfHeightPx)
         val tiers = floatArrayOf(0.28f, 0.45f, 0.68f, 0.95f, 1.30f, 1.75f, 2.35f)
         for (tierScale in tiers) {
-            val scalePad = 1f / tierScale
             for (i in 0 until count) {
-                if (minScales[i] < 3.0f) continue // already placed at an earlier tier
-                val g = genres[i]
-                val hw = halfWidthsPx[i] * scalePad
-                val hh = halfHeightPx * scalePad
-
-                val c0 = ((g.x - hw - 400f) / cellW).toInt().coerceIn(0, cols - 1)
-                val c1 = ((g.x + hw + 400f) / cellW).toInt().coerceIn(0, cols - 1)
-                val r0 = ((g.y - hh - 150f) / cellH).toInt().coerceIn(0, rows - 1)
-                val r1 = ((g.y + hh + 150f) / cellH).toInt().coerceIn(0, rows - 1)
-
-                var collides = false
-                outer@ for (r in r0..r1) {
-                    val rowOffset = r * cols
-                    for (c in c0..c1) {
-                        val list = placedInCell[rowOffset + c]
-                        for (k in 0 until list.size) {
-                            val otherIdx = list[k]
-                            val other = genres[otherIdx]
-                            val otherHw = halfWidthsPx[otherIdx] * scalePad
-                            if (abs(g.x - other.x) < (hw + otherHw) && abs(g.y - other.y) < (hh * 2f)) {
-                                collides = true
-                                break@outer
-                            }
-                        }
-                    }
-                }
-
-                if (!collides) {
+                if (minScales[i] < 3.0f) continue
+                if (!grid.collides(i, tierScale)) {
                     minScales[i] = tierScale
-                    val gc = (g.x / cellW).toInt().coerceIn(0, cols - 1)
-                    val gr = (g.y / cellH).toInt().coerceIn(0, rows - 1)
-                    placedInCell[gr * cols + gc].add(i)
+                    grid.place(i)
                 }
             }
         }
 
         return genres.mapIndexed { index, genre ->
             genre.copy(minScale = minScales[index])
+        }
+    }
+
+    private class LodGrid(
+        private val genres: List<Genre>,
+        private val halfWidthsPx: FloatArray,
+        private val halfHeightPx: Float,
+    ) {
+        private val cellW = 350f
+        private val cellH = 350f
+        private val cols = (WORLD_WIDTH / cellW).toInt() + 2
+        private val rows = (WORLD_HEIGHT / cellH).toInt() + 2
+        private val placedInCell = Array(cols * rows) { mutableListOf<Int>() }
+
+        fun collides(index: Int, tierScale: Float): Boolean {
+            val scalePad = 1f / tierScale
+            val g = genres[index]
+            val hw = halfWidthsPx[index] * scalePad
+            val hh = halfHeightPx * scalePad
+            val c0 = ((g.x - hw - 400f) / cellW).toInt().coerceIn(0, cols - 1)
+            val c1 = ((g.x + hw + 400f) / cellW).toInt().coerceIn(0, cols - 1)
+            val r0 = ((g.y - hh - 150f) / cellH).toInt().coerceIn(0, rows - 1)
+            val r1 = ((g.y + hh + 150f) / cellH).toInt().coerceIn(0, rows - 1)
+
+            for (r in r0..r1) {
+                val rowOffset = r * cols
+                for (c in c0..c1) {
+                    if (collidesInCell(rowOffset + c, g, hw, hh, scalePad)) return true
+                }
+            }
+            return false
+        }
+
+        private fun collidesInCell(cellIdx: Int, g: Genre, hw: Float, hh: Float, scalePad: Float): Boolean {
+            val list = placedInCell[cellIdx]
+            for (k in 0 until list.size) {
+                val otherIdx = list[k]
+                val other = genres[otherIdx]
+                val otherHw = halfWidthsPx[otherIdx] * scalePad
+                if (abs(g.x - other.x) < (hw + otherHw) && abs(g.y - other.y) < (hh * 2f)) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        fun place(index: Int) {
+            val g = genres[index]
+            val gc = (g.x / cellW).toInt().coerceIn(0, cols - 1)
+            val gr = (g.y / cellH).toInt().coerceIn(0, rows - 1)
+            placedInCell[gr * cols + gc].add(index)
         }
     }
 

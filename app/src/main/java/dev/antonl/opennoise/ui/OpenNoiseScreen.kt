@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antonl.opennoise.model.EraFilter
+import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.MusicClient
 
 private enum class NavTab {
@@ -68,6 +69,26 @@ private enum class NavTab {
     FAVORITES,
     SETTINGS,
 }
+
+private data class ScreenPalette(
+    val isDark: Boolean,
+    val navBg: Color,
+    val surfaceElevated: Color,
+    val sheetBg: Color,
+    val primaryText: Color,
+    val secondaryText: Color,
+    val dividerColor: Color,
+)
+
+private fun buildPalette(isDark: Boolean) = ScreenPalette(
+    isDark = isDark,
+    navBg = if (isDark) Color(0xF50E1117) else Color(0xF5F4F6FA),
+    surfaceElevated = if (isDark) Color(0xEB161A22) else Color(0xF2FFFFFF),
+    sheetBg = if (isDark) Color(0xFF141821) else Color(0xFFFFFFFF),
+    primaryText = if (isDark) Color.White else Color(0xFF12151C),
+    secondaryText = if (isDark) Color(0xFF8E96A4) else Color(0xFF5A6270),
+    dividerColor = if (isDark) Color(0xFF232834) else Color(0xFFE3E7EE),
+)
 
 /**
  * Main screen combining the 120fps genre map, top floating search, bottom navigation bar, and overlays.
@@ -87,98 +108,32 @@ fun OpenNoiseScreen(
     val cameraTarget by viewModel.cameraTarget.collectAsState()
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
-
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val palette = remember(isDark) { buildPalette(isDark) }
 
-    val resolvedPackages = remember(context) {
-        MusicClient.entries.associateWith { resolveClientPackage(context, it) }
-    }
+    val resolvedPackages = remember(context) { MusicClient.entries.associateWith { resolveClientPackage(context, it) } }
     val visibleClients = remember(settings.customClients, resolvedPackages) {
         val custom = settings.customClients
-        if (custom != null) {
-            MusicClient.entries.filter { it in custom }
-        } else {
-            MusicClient.entries.filter { it.defaultVisible || resolvedPackages[it] != null }
-        }
+        if (custom != null) MusicClient.entries.filter { it in custom }
+        else MusicClient.entries.filter { it.defaultVisible || resolvedPackages[it] != null }
     }
-
-    val navBg = if (isDark) Color(0xF50E1117) else Color(0xF5F4F6FA)
-    val surfaceElevated = if (isDark) Color(0xEB161A22) else Color(0xF2FFFFFF)
-    val sheetBg = if (isDark) Color(0xFF141821) else Color(0xFFFFFFFF)
-    val primaryText = if (isDark) Color.White else Color(0xFF12151C)
-    val secondaryText = if (isDark) Color(0xFF8E96A4) else Color(0xFF5A6270)
-    val dividerColor = if (isDark) Color(0xFF232834) else Color(0xFFE3E7EE)
 
     Scaffold(
         containerColor = if (isDark) Color.Black else Color(0xFFFAFAFC),
         bottomBar = {
-            NavigationBar(
-                containerColor = navBg,
-                contentColor = primaryText,
-            ) {
-                val itemColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = primaryText,
-                    selectedTextColor = primaryText,
-                    indicatorColor = if (isDark) Color(0xFF232A38) else Color(0xFFE2E7F0),
-                    unselectedIconColor = secondaryText,
-                    unselectedTextColor = secondaryText,
-                )
-
-                NavigationBarItem(
-                    selected = activeTab == NavTab.MAP,
-                    onClick = {
-                        focusManager.clearFocus()
-                        activeTab = NavTab.MAP
-                    },
-                    icon = { Icon(Icons.Rounded.Map, contentDescription = "Map") },
-                    label = { Text("Map") },
-                    colors = itemColors,
-                )
-                NavigationBarItem(
-                    selected = activeTab == NavTab.ERA,
-                    onClick = {
-                        focusManager.clearFocus()
-                        activeTab = if (activeTab == NavTab.ERA) NavTab.MAP else NavTab.ERA
-                    },
-                    icon = {
-                        Icon(
-                            Icons.Rounded.HourglassBottom,
-                            contentDescription = "Era",
-                            tint = if (settings.eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else LocalContentColor.current,
-                        )
-                    },
-                    label = { Text(if (settings.eraFilter == EraFilter.ALL) "Era" else settings.eraFilter.label) },
-                    colors = itemColors,
-                )
-                NavigationBarItem(
-                    selected = activeTab == NavTab.FAVORITES,
-                    onClick = {
-                        focusManager.clearFocus()
-                        activeTab = if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES
-                    },
-                    icon = { Icon(Icons.Rounded.Favorite, contentDescription = "Favorites") },
-                    label = { Text("Saved") },
-                    colors = itemColors,
-                )
-                NavigationBarItem(
-                    selected = activeTab == NavTab.SETTINGS,
-                    onClick = {
-                        focusManager.clearFocus()
-                        activeTab = NavTab.SETTINGS
-                    },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
-                    label = { Text("Settings") },
-                    colors = itemColors,
-                )
-            }
+            OpenNoiseBottomBar(
+                activeTab = activeTab,
+                eraFilter = settings.eraFilter,
+                palette = palette,
+                onSelectTab = { tab ->
+                    focusManager.clearFocus()
+                    activeTab = tab
+                },
+            )
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
             GenreMapCanvas(
                 genres = genres,
                 buckets = buckets,
@@ -194,155 +149,40 @@ fun OpenNoiseScreen(
                 },
             )
 
-            // Top Dedicated Pill Search Bar + Contextual Era Strip
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .align(Alignment.TopCenter),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = surfaceElevated,
-                    border = BorderStroke(1.dp, dividerColor),
-                    tonalElevation = 8.dp,
-                    shadowElevation = 6.dp,
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = viewModel::updateSearchQuery,
-                        placeholder = {
-                            Text(
-                                text = "Search ${genres.size} genres...",
-                                color = secondaryText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search",
-                                tint = secondaryText,
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        viewModel.updateSearchQuery("")
-                                        focusManager.clearFocus()
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search",
-                                        tint = secondaryText,
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = primaryText,
-                            unfocusedTextColor = primaryText,
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+            TopSearchAndEraOverlay(
+                genreCount = genres.size,
+                searchQuery = searchQuery,
+                searchResults = searchResults,
+                showEraStrip = activeTab == NavTab.ERA,
+                selectedEra = settings.eraFilter,
+                palette = palette,
+                onQueryChange = viewModel::updateSearchQuery,
+                onClearQuery = {
+                    viewModel.updateSearchQuery("")
+                    focusManager.clearFocus()
+                },
+                onSelectSearchResult = { genre ->
+                    focusManager.clearFocus()
+                    viewModel.updateSearchQuery("")
+                    activeTab = NavTab.MAP
+                    viewModel.selectGenre(genre, centerCamera = true)
+                },
+                onSelectEra = viewModel::updateEraFilter,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
 
-                AnimatedVisibility(visible = searchResults.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = surfaceElevated,
-                        border = BorderStroke(1.dp, dividerColor),
-                        tonalElevation = 8.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .heightIn(max = 260.dp),
-                    ) {
-                        LazyColumn {
-                            items(searchResults, key = { it.name }) { genre ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            viewModel.updateSearchQuery("")
-                                            activeTab = NavTab.MAP
-                                            viewModel.selectGenre(genre, centerCamera = true)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(genre.colorArgb)),
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = genre.name,
-                                        color = Color(genre.colorArgb),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                                HorizontalDivider(color = dividerColor)
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = activeTab == NavTab.ERA) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = surfaceElevated,
-                        border = BorderStroke(1.dp, dividerColor),
-                        tonalElevation = 6.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            items(EraFilter.entries) { era ->
-                                FilterChip(
-                                    selected = settings.eraFilter == era,
-                                    onClick = { viewModel.updateEraFilter(era) },
-                                    label = { Text(era.label) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Random Genre FAB
             FloatingActionButton(
                 onClick = {
                     focusManager.clearFocus()
                     viewModel.jumpToRandomGenre()
                 },
                 containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
-                contentColor = primaryText,
+                contentColor = palette.primaryText,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(
-                        end = 16.dp,
-                        bottom = if (selectedGenre != null) 256.dp else 16.dp,
-                    ),
+                    .padding(end = 16.dp, bottom = if (selectedGenre != null) 256.dp else 16.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Random genre",
-                )
+                Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre")
             }
 
             MiniPlayerOverlay(
@@ -351,46 +191,170 @@ fun OpenNoiseScreen(
                 favoriteNames = favoriteNames,
                 visibleClients = visibleClients,
                 resolvedPackages = resolvedPackages,
-                onOpenClient = { client, genreName ->
-                    openMusicClient(context, client, resolvedPackages[client], genreName)
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                onOpenClient = { client, genreName -> openMusicClient(context, client, resolvedPackages[client], genreName) },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
 
-        if (activeTab == NavTab.FAVORITES) {
-            FavoritesSheet(
-                favoriteGenres = genres.filter { it.name in favoriteNames },
-                onDismiss = { activeTab = NavTab.MAP },
-                onSelectGenre = { genre ->
-                    activeTab = NavTab.MAP
-                    viewModel.selectGenre(genre, centerCamera = true)
-                },
-            )
-        }
+        OpenNoiseSheets(
+            activeTab = activeTab,
+            genres = genres,
+            favoriteNames = favoriteNames,
+            settings = settings,
+            visibleClients = visibleClients,
+            palette = palette,
+            viewModel = viewModel,
+            onDismiss = { activeTab = NavTab.MAP },
+            onSelectFavorite = { genre ->
+                activeTab = NavTab.MAP
+                viewModel.selectGenre(genre, centerCamera = true)
+            },
+            onOpenGitHub = { openExternalUrl(context, "https://github.com/antonl-dev/OpenNoise") },
+        )
+    }
+}
 
-        if (activeTab == NavTab.SETTINGS) {
-            SettingsSheet(
-                settings = settings,
-                sheetBg = sheetBg,
-                primaryText = primaryText,
-                secondaryText = secondaryText,
-                dividerColor = dividerColor,
-                onDismiss = { activeTab = NavTab.MAP },
-                onThemeModeChange = viewModel::updateThemeMode,
-                onAutoPlayChange = viewModel::updateAutoPlay,
-                onPreviewSourceChange = viewModel::updatePreviewSource,
-                onShowDotsChange = viewModel::updateShowBackgroundDots,
-                onLargeLabelsChange = viewModel::updateLargeLabels,
-                visibleClients = visibleClients,
-                onToggleClient = { client -> viewModel.toggleMusicClient(client, visibleClients) },
-                onResetClientsAuto = viewModel::resetMusicClientsToAuto,
-                onOpenGitHub = {
-                    openExternalUrl(context, "https://github.com/antonl-dev/OpenNoise")
+@Composable
+private fun OpenNoiseBottomBar(
+    activeTab: NavTab,
+    eraFilter: EraFilter,
+    palette: ScreenPalette,
+    onSelectTab: (NavTab) -> Unit,
+) {
+    NavigationBar(containerColor = palette.navBg, contentColor = palette.primaryText) {
+        val itemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = palette.primaryText,
+            selectedTextColor = palette.primaryText,
+            indicatorColor = if (palette.isDark) Color(0xFF232A38) else Color(0xFFE2E7F0),
+            unselectedIconColor = palette.secondaryText,
+            unselectedTextColor = palette.secondaryText,
+        )
+        NavigationBarItem(selected = activeTab == NavTab.MAP, onClick = { onSelectTab(NavTab.MAP) }, icon = { Icon(Icons.Rounded.Map, "Map") }, label = { Text("Map") }, colors = itemColors)
+        NavigationBarItem(
+            selected = activeTab == NavTab.ERA,
+            onClick = { onSelectTab(if (activeTab == NavTab.ERA) NavTab.MAP else NavTab.ERA) },
+            icon = { Icon(Icons.Rounded.HourglassBottom, "Era", tint = if (eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else LocalContentColor.current) },
+            label = { Text(if (eraFilter == EraFilter.ALL) "Era" else eraFilter.label) },
+            colors = itemColors,
+        )
+        NavigationBarItem(selected = activeTab == NavTab.FAVORITES, onClick = { onSelectTab(if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES) }, icon = { Icon(Icons.Rounded.Favorite, "Favorites") }, label = { Text("Saved") }, colors = itemColors)
+        NavigationBarItem(selected = activeTab == NavTab.SETTINGS, onClick = { onSelectTab(NavTab.SETTINGS) }, icon = { Icon(Icons.Rounded.Settings, "Settings") }, label = { Text("Settings") }, colors = itemColors)
+    }
+}
+
+@Composable
+private fun TopSearchAndEraOverlay(
+    genreCount: Int,
+    searchQuery: String,
+    searchResults: List<Genre>,
+    showEraStrip: Boolean,
+    selectedEra: EraFilter,
+    palette: ScreenPalette,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onSelectSearchResult: (Genre) -> Unit,
+    onSelectEra: (EraFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Surface(shape = RoundedCornerShape(50), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, shadowElevation = 6.dp) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onQueryChange,
+                placeholder = { Text("Search $genreCount genres...", color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Rounded.Search, "Search", tint = palette.secondaryText) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = onClearQuery) { Icon(Icons.Rounded.Close, "Clear search", tint = palette.secondaryText) }
+                    }
                 },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = palette.primaryText, unfocusedTextColor = palette.primaryText, focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        SearchResultsDropdown(searchResults, palette, onSelectSearchResult)
+        EraSelectorStrip(showEraStrip, selectedEra, palette, onSelectEra)
+    }
+}
+
+@Composable
+private fun SearchResultsDropdown(
+    searchResults: List<Genre>,
+    palette: ScreenPalette,
+    onSelectSearchResult: (Genre) -> Unit,
+) {
+    AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+        Surface(shape = RoundedCornerShape(16.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp)) {
+            LazyColumn {
+                items(searchResults, key = { it.name }) { genre ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelectSearchResult(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(genre.colorArgb)))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    HorizontalDivider(color = palette.dividerColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EraSelectorStrip(
+    visible: Boolean,
+    selectedEra: EraFilter,
+    palette: ScreenPalette,
+    onSelectEra: (EraFilter) -> Unit,
+) {
+    AnimatedVisibility(visible = visible) {
+        Surface(shape = RoundedCornerShape(14.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                items(EraFilter.entries) { era ->
+                    FilterChip(selected = selectedEra == era, onClick = { onSelectEra(era) }, label = { Text(era.label) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenNoiseSheets(
+    activeTab: NavTab,
+    genres: List<Genre>,
+    favoriteNames: Set<String>,
+    settings: dev.antonl.opennoise.model.AppSettings,
+    visibleClients: List<MusicClient>,
+    palette: ScreenPalette,
+    viewModel: OpenNoiseViewModel,
+    onDismiss: () -> Unit,
+    onSelectFavorite: (Genre) -> Unit,
+    onOpenGitHub: () -> Unit,
+) {
+    if (activeTab == NavTab.FAVORITES) {
+        FavoritesSheet(
+            favoriteGenres = genres.filter { it.name in favoriteNames },
+            onDismiss = onDismiss,
+            onSelectGenre = onSelectFavorite,
+        )
+    }
+    if (activeTab == NavTab.SETTINGS) {
+        SettingsSheet(
+            settings = settings,
+            sheetBg = palette.sheetBg,
+            primaryText = palette.primaryText,
+            secondaryText = palette.secondaryText,
+            dividerColor = palette.dividerColor,
+            onDismiss = onDismiss,
+            onThemeModeChange = viewModel::updateThemeMode,
+            onAutoPlayChange = viewModel::updateAutoPlay,
+            onPreviewSourceChange = viewModel::updatePreviewSource,
+            onShowDotsChange = viewModel::updateShowBackgroundDots,
+            onLargeLabelsChange = viewModel::updateLargeLabels,
+            visibleClients = visibleClients,
+            onToggleClient = { client -> viewModel.toggleMusicClient(client, visibleClients) },
+            onResetClientsAuto = viewModel::resetMusicClientsToAuto,
+            onOpenGitHub = onOpenGitHub,
+        )
     }
 }
