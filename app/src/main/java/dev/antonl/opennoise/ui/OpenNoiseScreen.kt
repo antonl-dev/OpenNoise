@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -386,6 +390,9 @@ private fun GenrePreviewCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val spotifyIcon = rememberAppIcon("com.spotify.music")
+            val ytMusicIcon = rememberAppIcon("com.google.android.apps.youtube.music")
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -394,11 +401,7 @@ private fun GenrePreviewCard(
                     onClick = onOpenSpotify,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    AppButtonIcon(icon = spotifyIcon)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Spotify", maxLines = 1)
                 }
@@ -406,16 +409,44 @@ private fun GenrePreviewCard(
                     onClick = onOpenYouTubeMusic,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    AppButtonIcon(icon = ytMusicIcon)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("YT Music", maxLines = 1)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun rememberAppIcon(packageName: String): ImageBitmap? {
+    val context = LocalContext.current
+    return androidx.compose.runtime.remember(packageName) {
+        runCatching {
+            context.packageManager
+                .getApplicationIcon(packageName)
+                .toBitmap(width = 72, height = 72)
+                .asImageBitmap()
+        }.getOrNull()
+    }
+}
+
+@Composable
+private fun AppButtonIcon(icon: ImageBitmap?) {
+    if (icon != null) {
+        Image(
+            bitmap = icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(4.dp)),
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
