@@ -56,10 +56,10 @@ fun GenreMapCanvas(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val tapRadiusPx = with(density) { 44.dp.toPx() }
-    val baseTextSizePx = with(density) { 14.dp.toPx() }
-    val cellWidthPx = with(density) { 28.dp.toPx() }
-    val cellHeightPx = with(density) { 36.dp.toPx() }
+    val tapRadiusPx = with(density) { 54.dp.toPx() }
+    val baseTextSizePx = with(density) { 17.5.dp.toPx() }
+    val cellWidthPx = with(density) { 30.dp.toPx() }
+    val cellHeightPx = with(density) { 44.dp.toPx() }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(0.95f) }
@@ -164,14 +164,19 @@ fun GenreMapCanvas(
             .pointerInput(genres) {
                 detectTapGestures { tap ->
                     var closest: Genre? = null
-                    var minDist = tapRadiusPx
+                    var minScore = Float.MAX_VALUE
                     for (genre in genres) {
                         val sx = genre.x * scale + offsetX
                         val sy = genre.y * scale + offsetY
-                        val dist = hypot(sx - tap.x, sy - tap.y)
-                        if (dist < minDist) {
-                            minDist = dist
-                            closest = genre
+                        val dx = kotlin.math.abs(sx - tap.x)
+                        val dy = kotlin.math.abs(sy - tap.y)
+                        val approxHalfW = (genre.name.length * textPaint.textSize * 0.28f).coerceAtLeast(tapRadiusPx)
+                        if (dx <= approxHalfW && dy <= tapRadiusPx) {
+                            val score = hypot(dx * 0.5f, dy)
+                            if (score < minScore) {
+                                minScore = score
+                                closest = genre
+                            }
                         }
                     }
                     closest?.let { genre ->
@@ -189,8 +194,8 @@ fun GenreMapCanvas(
         val rows = ((h / cellHeightPx).toInt() + 2).coerceAtLeast(1)
         val occupied = BooleanArray(cols * rows)
 
-        val dotRadius = (3.5f + scale * 2.0f).coerceIn(3f, 8f)
-        textPaint.textSize = (baseTextSizePx * (0.85f + scale * 0.14f)).coerceIn(28f, 44f)
+        val dotRadius = (4.0f + scale * 2.2f).coerceIn(3.5f, 9f)
+        textPaint.textSize = (baseTextSizePx * (0.90f + scale * 0.14f)).coerceIn(36f, 56f)
 
         // Reserve selected genre's exact label span first so it is always legible.
         if (selectedGenre != null) {
