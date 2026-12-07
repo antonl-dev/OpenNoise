@@ -72,7 +72,7 @@ class GenreRepository(private val context: Context) {
     )
 
     companion object {
-        const val WORLD_WIDTH = 4000f
-        const val WORLD_HEIGHT = 16000f
+        const val WORLD_WIDTH = 7000f
+        const val WORLD_HEIGHT = 28000f
     }
 }
