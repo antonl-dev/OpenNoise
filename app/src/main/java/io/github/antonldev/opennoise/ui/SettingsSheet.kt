@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.model.AppSettings
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewSource
+import io.github.antonldev.opennoise.model.StartupMode
 import io.github.antonldev.opennoise.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,6 +43,7 @@ fun SettingsSheet(
     dividerColor: Color,
     onDismiss: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onStartupModeChange: (StartupMode) -> Unit,
     onAutoPlayChange: (Boolean) -> Unit,
     onPreviewSourceChange: (PreviewSource) -> Unit,
     onShowDotsChange: (Boolean) -> Unit,
@@ -67,6 +69,7 @@ fun SettingsSheet(
         ) {
             Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             ThemeSelector(selected = settings.themeMode, onSelect = onThemeModeChange)
+            StartupModeSelector(selected = settings.startupMode, onSelect = onStartupModeChange)
             SettingsToggleRow(
                 title = "Auto-play preview on tap",
                 subtitle = "Start playing 30s clips immediately when selecting a genre",
@@ -97,6 +100,20 @@ fun SettingsSheet(
             )
             HorizontalDivider(color = dividerColor)
             AboutSection(secondaryText = secondaryText, onOpenGitHub = onOpenGitHub)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartupModeSelector(selected: StartupMode, onSelect: (StartupMode) -> Unit) {
+    Column {
+        Text("On startup", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StartupMode.entries.forEach { mode ->
+                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
+            }
         }
     }
 }
@@ -156,7 +173,7 @@ private fun MusicClientsSelector(
 @Composable
 private fun AboutSection(secondaryText: Color, onOpenGitHub: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("OpenNoise v0.4.0 • GPL-3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text("OpenNoise v0.5.0 • GPL-3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
             text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
             style = MaterialTheme.typography.bodySmall,
