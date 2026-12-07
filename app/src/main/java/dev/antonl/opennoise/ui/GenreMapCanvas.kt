@@ -133,7 +133,7 @@ fun GenreMapCanvas(
 
                         if (zoom != 1f || pan != Offset.Zero) {
                             val oldScale = scale
-                            val newScale = (oldScale * zoom).coerceIn(0.22f, 4.5f)
+                            val newScale = (oldScale * zoom).coerceIn(0.06f, 5.0f)
                             val zoomFactor = newScale / oldScale
 
                             if (centroid != Offset.Unspecified) {
