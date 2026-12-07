@@ -1,6 +1,7 @@
 package dev.antonl.opennoise.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.antonl.opennoise.audio.AudioPreviewPlayer
@@ -8,6 +9,7 @@ import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.data.PreviewRepository
 import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewTrack
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,12 +18,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Holds UI state for the interactive genre map, search, and audio preview playback.
+ * Holds UI state for the interactive genre map, search, nearby genres, favorites, and audio playback.
  */
 class OpenNoiseViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = application.getSharedPreferences("opennoise_prefs", Context.MODE_PRIVATE)
     private val genreRepository = GenreRepository(application)
     private val previewRepository = PreviewRepository()
     private val audioPlayer = AudioPreviewPlayer(application)
@@ -32,17 +36,33 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    val searchResults: StateFlow<List<Genre>> = combine(_genres, _searchQuery) { list, query ->
+    private val _showFavorites = MutableStateFlow(false)
+    val showFavorites: StateFlow<Boolean> = _showFavorites.asStateFlow()
+
+    private val _favoriteNames = MutableStateFlow(
+        prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
+    )
+    val favoriteNames: StateFlow<Set<String>> = _favoriteNames.asStateFlow()
+
+    val searchResults: StateFlow<List<Genre>> = combine(
+        _genres,
+        _searchQuery,
+        _showFavorites,
+        _favoriteNames,
+    ) { list, query, showFavs, favs ->
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            emptyList()
-        } else {
-            list.filter { it.name.contains(trimmed, ignoreCase = true) }.take(25)
+        when {
+            trimmed.isNotEmpty() -> list.filter { it.name.contains(trimmed, ignoreCase = true) }.take(25)
+            showFavs -> list.filter { it.name in favs }
+            else -> emptyList()
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedGenre = MutableStateFlow<Genre?>(null)
     val selectedGenre: StateFlow<Genre?> = _selectedGenre.asStateFlow()
+
+    private val _nearbyGenres = MutableStateFlow<List<Genre>>(emptyList())
+    val nearbyGenres: StateFlow<List<Genre>> = _nearbyGenres.asStateFlow()
 
     private val _cameraTarget = MutableStateFlow<Genre?>(null)
     val cameraTarget: StateFlow<Genre?> = _cameraTarget.asStateFlow()
@@ -56,6 +76,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     val isPlaying: StateFlow<Boolean> = audioPlayer.isPlaying
 
     private var previewJob: Job? = null
+    private var nearbyJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -65,13 +86,34 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        if (query.isNotBlank()) {
+            _showFavorites.value = false
+        }
+    }
+
+    fun toggleShowFavorites() {
+        _showFavorites.value = !_showFavorites.value
+        if (_showFavorites.value) {
+            _searchQuery.value = ""
+        }
+    }
+
+    fun toggleFavorite(genre: Genre) {
+        val updated = _favoriteNames.value.toMutableSet()
+        if (!updated.add(genre.name)) {
+            updated.remove(genre.name)
+        }
+        _favoriteNames.value = updated
+        prefs.edit().putStringSet(KEY_FAVORITES, updated).apply()
     }
 
     fun selectGenre(genre: Genre, centerCamera: Boolean = false) {
         _selectedGenre.value = genre
+        _showFavorites.value = false
         if (centerCamera) {
             _cameraTarget.value = genre
         }
+        computeNearbyGenres(genre)
         fetchAndPlayPreview(genre)
     }
 
@@ -87,10 +129,31 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearSelection() {
         previewJob?.cancel()
+        nearbyJob?.cancel()
         audioPlayer.stop()
         _selectedGenre.value = null
+        _nearbyGenres.value = emptyList()
         _previewTrack.value = null
         _isLoadingPreview.value = false
+    }
+
+    private fun computeNearbyGenres(target: Genre) {
+        nearbyJob?.cancel()
+        nearbyJob = viewModelScope.launch {
+            val all = _genres.value
+            val nearest = withContext(Dispatchers.Default) {
+                all.asSequence()
+                    .filter { it.name != target.name }
+                    .sortedBy { g ->
+                        val dx = g.x - target.x
+                        val dy = g.y - target.y
+                        dx * dx + dy * dy
+                    }
+                    .take(10)
+                    .toList()
+            }
+            _nearbyGenres.value = nearest
+        }
     }
 
     private fun fetchAndPlayPreview(genre: Genre) {
@@ -115,5 +178,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         audioPlayer.release()
         super.onCleared()
+    }
+
+    private companion object {
+        const val KEY_FAVORITES = "favorite_genres"
     }
 }

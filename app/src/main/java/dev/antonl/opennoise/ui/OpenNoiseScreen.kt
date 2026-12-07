@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,11 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -58,14 +63,17 @@ import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewTrack
 
 /**
- * Main screen combining the interactive genre map, search overlay, random jump, and mini-player.
+ * Main screen combining the interactive genre map, search/favorites overlay, random jump, and mini-player.
  */
 @Composable
 fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val genres by viewModel.genres.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
+    val showFavorites by viewModel.showFavorites.collectAsState()
+    val favoriteNames by viewModel.favoriteNames.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
+    val nearbyGenres by viewModel.nearbyGenres.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
@@ -85,7 +93,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
             },
         )
 
-        // Top Search Overlay
+        // Top Search & Favorites Overlay
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -103,7 +111,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     onValueChange = viewModel::updateSearchQuery,
                     placeholder = {
                         Text(
-                            text = "Search ${genres.size} genres...",
+                            text = if (showFavorites) "Saved genres (${favoriteNames.size})" else "Search ${genres.size} genres...",
                             color = Color(0xFF8E96A4),
                         )
                     },
@@ -115,12 +123,24 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                         )
                     },
                     trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = Color(0xFF9AA3B2),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
+                                viewModel.toggleShowFavorites()
+                            }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear",
-                                    tint = Color(0xFF9AA3B2),
+                                    imageVector = if (showFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Favorites",
+                                    tint = if (showFavorites) Color(0xFFFF6B8B) else Color(0xFF9AA3B2),
                                 )
                             }
                         }
@@ -136,7 +156,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 )
             }
 
-            AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+            AnimatedVisibility(visible = searchResults.isNotEmpty() || (showFavorites && searchQuery.isEmpty())) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xF2161A22),
@@ -145,33 +165,42 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                         .padding(top = 6.dp)
                         .heightIn(max = 260.dp),
                 ) {
-                    LazyColumn {
-                        items(searchResults, key = { it.name }) { genre ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        focusManager.clearFocus()
-                                        viewModel.updateSearchQuery("")
-                                        viewModel.selectGenre(genre, centerCamera = true)
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                            ) {
-                                Box(
+                    if (searchResults.isEmpty()) {
+                        Text(
+                            text = "No favorite genres yet — tap the heart on any genre!",
+                            color = Color(0xFF8E96A4),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    } else {
+                        LazyColumn {
+                            items(searchResults, key = { it.name }) { genre ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(genre.colorArgb)),
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = genre.name,
-                                    color = Color(genre.colorArgb),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            viewModel.updateSearchQuery("")
+                                            viewModel.selectGenre(genre, centerCamera = true)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(genre.colorArgb)),
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = genre.name,
+                                        color = Color(genre.colorArgb),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                                HorizontalDivider(color = Color(0xFF232834))
                             }
-                            HorizontalDivider(color = Color(0xFF232834))
                         }
                     }
                 }
@@ -191,7 +220,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 .navigationBarsPadding()
                 .padding(
                     end = 16.dp,
-                    bottom = if (selectedGenre != null) 168.dp else 20.dp,
+                    bottom = if (selectedGenre != null) 216.dp else 20.dp,
                 ),
         ) {
             Icon(
@@ -200,7 +229,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
             )
         }
 
-        // Bottom Selected Genre Mini-Player
+        // Bottom Selected Genre Mini-Player + Nearby Genres
         AnimatedVisibility(
             visible = selectedGenre != null,
             modifier = Modifier
@@ -211,13 +240,29 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
             selectedGenre?.let { genre ->
                 GenrePreviewCard(
                     genre = genre,
+                    isFavorite = genre.name in favoriteNames,
+                    nearbyGenres = nearbyGenres,
                     previewTrack = previewTrack,
                     isLoading = isLoadingPreview,
                     isPlaying = isPlaying,
+                    onToggleFavorite = { viewModel.toggleFavorite(genre) },
+                    onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
                     onTogglePlay = viewModel::togglePlayPause,
                     onClose = viewModel::clearSelection,
-                    onOpenSpotify = { openExternalSearch(context, "spotify:search:${genre.name}", "https://open.spotify.com/search/${Uri.encode(genre.name)}") },
-                    onOpenYouTubeMusic = { openExternalSearch(context, null, "https://music.youtube.com/search?q=${Uri.encode(genre.name)}") },
+                    onOpenSpotify = {
+                        openExternalSearch(
+                            context,
+                            "spotify:search:${genre.name}",
+                            "https://open.spotify.com/search/${Uri.encode(genre.name)}",
+                        )
+                    },
+                    onOpenYouTubeMusic = {
+                        openExternalSearch(
+                            context,
+                            null,
+                            "https://music.youtube.com/search?q=${Uri.encode(genre.name)}",
+                        )
+                    },
                 )
             }
         }
@@ -227,9 +272,13 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
 @Composable
 private fun GenrePreviewCard(
     genre: Genre,
+    isFavorite: Boolean,
+    nearbyGenres: List<Genre>,
     previewTrack: PreviewTrack?,
     isLoading: Boolean,
     isPlaying: Boolean,
+    onToggleFavorite: () -> Unit,
+    onSelectNearby: (Genre) -> Unit,
     onTogglePlay: () -> Unit,
     onClose: () -> Unit,
     onOpenSpotify: () -> Unit,
@@ -276,6 +325,14 @@ private fun GenrePreviewCard(
                     )
                 }
 
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorite) Color(0xFFFF6B8B) else Color(0xFF8E96A4),
+                    )
+                }
+
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
@@ -298,6 +355,30 @@ private fun GenrePreviewCard(
                         contentDescription = "Close",
                         tint = Color(0xFF8E96A4),
                     )
+                }
+            }
+
+            if (nearbyGenres.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 4.dp),
+                ) {
+                    items(nearbyGenres, key = { it.name }) { neighbor ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF222836),
+                            border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.45f)),
+                            modifier = Modifier.clickable { onSelectNearby(neighbor) },
+                        ) {
+                            Text(
+                                text = neighbor.name,
+                                color = Color(neighbor.colorArgb),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
 
