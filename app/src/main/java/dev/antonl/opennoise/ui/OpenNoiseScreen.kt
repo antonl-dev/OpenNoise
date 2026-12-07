@@ -992,12 +992,12 @@ private fun resolveClientPackage(context: Context, client: MusicClient): String?
     val pm = context.packageManager
     val browserPackages = pm.queryIntentActivities(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
-        PackageManager.MATCH_DEFAULT_ONLY,
+        PackageManager.MATCH_ALL,
     ).map { it.activityInfo.packageName }.toSet()
 
     val handlers = pm.queryIntentActivities(
         Intent(Intent.ACTION_VIEW, Uri.parse(client.webUrl("music"))),
-        PackageManager.MATCH_DEFAULT_ONLY,
+        PackageManager.MATCH_ALL,
     )
     return handlers.firstOrNull { it.activityInfo.packageName !in browserPackages }
         ?.activityInfo
