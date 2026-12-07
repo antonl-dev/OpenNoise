@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import dev.antonl.opennoise.audio.AudioPreviewPlayer
 import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.data.PreviewRepository
+import dev.antonl.opennoise.model.AppSettings
 import dev.antonl.opennoise.model.Genre
+import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +48,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
     )
     val favoriteNames: StateFlow<Set<String>> = _favoriteNames.asStateFlow()
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     val searchResults: StateFlow<List<Genre>> = combine(
         _genres,
@@ -168,16 +173,47 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         _isLoadingPreview.value = true
 
         previewJob = viewModelScope.launch {
+            val currentSettings = _settings.value
             val track = runCatching {
-                previewRepository.findPreviewForGenre(genre.name)
+                previewRepository.findPreviewForGenre(genre.name, currentSettings.previewSource)
             }.getOrNull()
 
             _isLoadingPreview.value = false
             _previewTrack.value = track
             if (track != null) {
-                audioPlayer.playUrl(track.previewUrl)
+                audioPlayer.playUrl(track.previewUrl, autoPlay = currentSettings.autoPlayOnTap)
             }
         }
+    }
+
+    fun updateAutoPlay(enabled: Boolean) = updateSettings(_settings.value.copy(autoPlayOnTap = enabled))
+
+    fun updatePreviewSource(source: PreviewSource) = updateSettings(_settings.value.copy(previewSource = source))
+
+    fun updateShowBackgroundDots(enabled: Boolean) = updateSettings(_settings.value.copy(showBackgroundDots = enabled))
+
+    fun updateLargeLabels(enabled: Boolean) = updateSettings(_settings.value.copy(largeLabels = enabled))
+
+    private fun updateSettings(updated: AppSettings) {
+        _settings.value = updated
+        prefs.edit()
+            .putBoolean(KEY_AUTO_PLAY, updated.autoPlayOnTap)
+            .putString(KEY_PREVIEW_SOURCE, updated.previewSource.name)
+            .putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
+            .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
+            .apply()
+    }
+
+    private fun loadSettings(): AppSettings {
+        val sourceName = prefs.getString(KEY_PREVIEW_SOURCE, PreviewSource.ITUNES_FIRST.name)
+        val source = runCatching { PreviewSource.valueOf(sourceName ?: "") }
+            .getOrDefault(PreviewSource.ITUNES_FIRST)
+        return AppSettings(
+            autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
+            previewSource = source,
+            showBackgroundDots = prefs.getBoolean(KEY_SHOW_DOTS, true),
+            largeLabels = prefs.getBoolean(KEY_LARGE_LABELS, true),
+        )
     }
 
     override fun onCleared() {
@@ -187,5 +223,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val KEY_FAVORITES = "favorite_genres"
+        const val KEY_AUTO_PLAY = "auto_play"
+        const val KEY_PREVIEW_SOURCE = "preview_source"
+        const val KEY_SHOW_DOTS = "show_dots"
+        const val KEY_LARGE_LABELS = "large_labels"
     }
 }

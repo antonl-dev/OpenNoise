@@ -1,5 +1,6 @@
 package dev.antonl.opennoise.data
 
+import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,12 +18,21 @@ class PreviewRepository {
 
     private val cache = ConcurrentHashMap<String, PreviewTrack>()
 
-    suspend fun findPreviewForGenre(genreName: String): PreviewTrack? = withContext(Dispatchers.IO) {
-        cache[genreName]?.let { return@withContext it }
+    suspend fun findPreviewForGenre(
+        genreName: String,
+        source: PreviewSource = PreviewSource.ITUNES_FIRST,
+    ): PreviewTrack? = withContext(Dispatchers.IO) {
+        val cacheKey = "${source.name}:$genreName"
+        cache[cacheKey]?.let { return@withContext it }
 
-        val track = queryItunes(genreName) ?: queryDeezer(genreName)
+        val track = when (source) {
+            PreviewSource.ITUNES_FIRST -> queryItunes(genreName) ?: queryDeezer(genreName)
+            PreviewSource.DEEZER_FIRST -> queryDeezer(genreName) ?: queryItunes(genreName)
+            PreviewSource.ITUNES_ONLY -> queryItunes(genreName)
+            PreviewSource.DEEZER_ONLY -> queryDeezer(genreName)
+        }
         if (track != null) {
-            cache[genreName] = track
+            cache[cacheKey] = track
         }
         track
     }

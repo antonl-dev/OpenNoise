@@ -53,13 +53,15 @@ fun GenreMapCanvas(
     buckets: Array<List<Genre>>,
     selectedGenre: Genre?,
     cameraTarget: Genre?,
+    showBackgroundDots: Boolean = true,
+    largeLabels: Boolean = true,
     onSelectGenre: (Genre) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val tapRadiusPx = with(density) { 54.dp.toPx() }
-    val baseTextSizePx = with(density) { 17.dp.toPx() }
+    val baseTextSizePx = with(density) { (if (largeLabels) 17.dp else 13.5.dp).toPx() }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(0.95f) }
@@ -235,11 +237,13 @@ fun GenreMapCanvas(
                         ((curScale - genre.minScale + 0.12f) / 0.22f).coerceIn(0f, 1f)
                     }
 
-                    val dotAlpha = ((1f - labelAlpha) * 110f).toInt().coerceIn(0, 110)
-                    if (dotAlpha > 4) {
-                        dotPaint.color = genre.colorArgb
-                        dotPaint.alpha = dotAlpha
-                        native.drawCircle(sx, sy, dotRadius, dotPaint)
+                    if (showBackgroundDots) {
+                        val dotAlpha = ((1f - labelAlpha) * 110f).toInt().coerceIn(0, 110)
+                        if (dotAlpha > 4) {
+                            dotPaint.color = genre.colorArgb
+                            dotPaint.alpha = dotAlpha
+                            native.drawCircle(sx, sy, dotRadius, dotPaint)
+                        }
                     }
 
                     if (labelAlpha > 0.04f) {

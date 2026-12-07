@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,21 +38,29 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +73,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.antonl.opennoise.model.AppSettings
 import dev.antonl.opennoise.model.Genre
+import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 
 /**
@@ -77,12 +89,15 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val searchResults by viewModel.searchResults.collectAsState()
     val showFavorites by viewModel.showFavorites.collectAsState()
     val favoriteNames by viewModel.favoriteNames.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val nearbyGenres by viewModel.nearbyGenres.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
+
+    var showSettings by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -93,6 +108,8 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
             buckets = buckets,
             selectedGenre = selectedGenre,
             cameraTarget = cameraTarget,
+            showBackgroundDots = settings.showBackgroundDots,
+            largeLabels = settings.largeLabels,
             onSelectGenre = { genre ->
                 focusManager.clearFocus()
                 viewModel.selectGenre(genre, centerCamera = false)
@@ -119,6 +136,8 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                         Text(
                             text = if (showFavorites) "Saved genres (${favoriteNames.size})" else "Search ${genres.size} genres...",
                             color = Color(0xFF8E96A4),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     leadingIcon = {
@@ -147,6 +166,16 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                     imageVector = if (showFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Favorites",
                                     tint = if (showFavorites) Color(0xFFFF6B8B) else Color(0xFF9AA3B2),
+                                )
+                            }
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
+                                showSettings = true
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    tint = Color(0xFF9AA3B2),
                                 )
                             }
                         }
@@ -272,6 +301,144 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 )
             }
         }
+
+        if (showSettings) {
+            SettingsSheet(
+                settings = settings,
+                onDismiss = { showSettings = false },
+                onAutoPlayChange = viewModel::updateAutoPlay,
+                onPreviewSourceChange = viewModel::updatePreviewSource,
+                onShowDotsChange = viewModel::updateShowBackgroundDots,
+                onLargeLabelsChange = viewModel::updateLargeLabels,
+                onOpenGitHub = {
+                    openExternalSearch(context, null, "https://github.com/antonl-dev/OpenNoise")
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsSheet(
+    settings: AppSettings,
+    onDismiss: () -> Unit,
+    onAutoPlayChange: (Boolean) -> Unit,
+    onPreviewSourceChange: (PreviewSource) -> Unit,
+    onShowDotsChange: (Boolean) -> Unit,
+    onLargeLabelsChange: (Boolean) -> Unit,
+    onOpenGitHub: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141821),
+        contentColor = Color.White,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            SettingsToggleRow(
+                title = "Auto-play preview on tap",
+                subtitle = "Start playing 30s clips immediately when selecting a genre",
+                checked = settings.autoPlayOnTap,
+                onCheckedChange = onAutoPlayChange,
+            )
+
+            Column {
+                Text(
+                    text = "Preview audio source",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PreviewSource.entries.forEach { source ->
+                        FilterChip(
+                            selected = settings.previewSource == source,
+                            onClick = { onPreviewSourceChange(source) },
+                            label = { Text(source.label) },
+                        )
+                    }
+                }
+            }
+
+            SettingsToggleRow(
+                title = "Show background dots",
+                subtitle = "Display subtle dots for zoomed-out genres",
+                checked = settings.showBackgroundDots,
+                onCheckedChange = onShowDotsChange,
+            )
+
+            SettingsToggleRow(
+                title = "Larger genre tags",
+                subtitle = "Easier-to-tap labels on the map",
+                checked = settings.largeLabels,
+                onCheckedChange = onLargeLabelsChange,
+            )
+
+            HorizontalDivider(color = Color(0xFF252B38))
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "OpenNoise v0.2.0 • GPL-3.0",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF9AA3B2),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                OutlinedButton(onClick = onOpenGitHub) {
+                    Text("View Source on GitHub")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA3B2),
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

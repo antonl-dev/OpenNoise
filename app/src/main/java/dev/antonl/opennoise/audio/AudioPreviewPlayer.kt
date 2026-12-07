@@ -34,11 +34,13 @@ class AudioPreviewPlayer(context: Context) {
         )
     }
 
-    fun playUrl(url: String) {
+    fun playUrl(url: String, autoPlay: Boolean = true) {
         player.stop()
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
-        player.play()
+        if (autoPlay) {
+            player.play()
+        }
     }
 
     fun togglePlayPause() {
