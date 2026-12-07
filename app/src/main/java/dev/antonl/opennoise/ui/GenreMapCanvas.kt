@@ -58,6 +58,7 @@ fun GenreMapCanvas(
     isDark: Boolean = true,
     showBackgroundDots: Boolean = true,
     largeLabels: Boolean = true,
+    onFlyFinished: () -> Unit = {},
     onSelectGenre: (Genre) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -101,20 +102,24 @@ fun GenreMapCanvas(
 
         flyProgress.snapTo(0f)
         flingJob = launch {
-            flyProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = durationMs, easing = flyEasing),
-            ) {
-                val t = value
-                val curWorldX = startWorldX + (endWorldX - startWorldX) * t
-                val curWorldY = startWorldY + (endWorldY - startWorldY) * t
-                // Quadratic Bezier for scale: startScale -> midScale -> endScale
-                val inv = 1f - t
-                val curScale = inv * inv * startScale + 2f * inv * t * midScale + t * t * endScale
+            try {
+                flyProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = durationMs, easing = flyEasing),
+                ) {
+                    val t = value
+                    val curWorldX = startWorldX + (endWorldX - startWorldX) * t
+                    val curWorldY = startWorldY + (endWorldY - startWorldY) * t
+                    // Quadratic Bezier for scale: startScale -> midScale -> endScale
+                    val inv = 1f - t
+                    val curScale = inv * inv * startScale + 2f * inv * t * midScale + t * t * endScale
 
-                scale = curScale
-                offsetX = halfW - curWorldX * curScale
-                offsetY = halfH - curWorldY * curScale
+                    scale = curScale
+                    offsetX = halfW - curWorldX * curScale
+                    offsetY = halfH - curWorldY * curScale
+                }
+            } finally {
+                onFlyFinished()
             }
         }
     }

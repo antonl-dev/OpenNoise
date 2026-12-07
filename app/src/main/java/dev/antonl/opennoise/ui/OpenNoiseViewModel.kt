@@ -14,8 +14,10 @@ import dev.antonl.opennoise.model.MusicClient
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 import dev.antonl.opennoise.model.ThemeMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +97,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var previewJob: Job? = null
     private var nearbyJob: Job? = null
+    private var flyDeferred: CompletableDeferred<Unit>? = null
 
     init {
         viewModelScope.launch {
@@ -127,14 +130,36 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.edit().putStringSet(KEY_FAVORITES, updated).apply()
     }
 
+    fun onFlyFinished() {
+        flyDeferred?.complete(Unit)
+    }
+
     fun selectGenre(genre: Genre, centerCamera: Boolean = false) {
-        _selectedGenre.value = genre
         _showFavorites.value = false
-        if (centerCamera) {
-            _cameraTarget.value = genre
+        flyDeferred?.complete(Unit)
+        val waitForFly = if (centerCamera) CompletableDeferred<Unit>().also { flyDeferred = it } else null
+
+        nearbyJob?.cancel()
+        nearbyJob = viewModelScope.launch {
+            val all = _genres.value
+            val nearest = withContext(Dispatchers.Default) {
+                all.asSequence()
+                    .filter { it.name != genre.name }
+                    .sortedBy { g ->
+                        val dx = g.x - genre.x
+                        val dy = g.y - genre.y
+                        dx * dx + dy * dy
+                    }
+                    .take(10)
+                    .toList()
+            }
+            _nearbyGenres.value = nearest
+            _selectedGenre.value = genre
+            if (centerCamera) {
+                _cameraTarget.value = genre
+            }
         }
-        computeNearbyGenres(genre)
-        fetchAndPlayPreview(genre)
+        fetchAndPlayPreview(genre, waitForFly)
     }
 
     fun jumpToRandomGenre() {
@@ -174,26 +199,10 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         audioPlayer.playUrl(tracks[prev].previewUrl, autoPlay = true)
     }
 
-    private fun computeNearbyGenres(target: Genre) {
-        nearbyJob?.cancel()
-        nearbyJob = viewModelScope.launch {
-            val all = _genres.value
-            val nearest = withContext(Dispatchers.Default) {
-                all.asSequence()
-                    .filter { it.name != target.name }
-                    .sortedBy { g ->
-                        val dx = g.x - target.x
-                        val dy = g.y - target.y
-                        dx * dx + dy * dy
-                    }
-                    .take(10)
-                    .toList()
-            }
-            _nearbyGenres.value = nearest
-        }
-    }
-
-    private fun fetchAndPlayPreview(genre: Genre) {
+    private fun fetchAndPlayPreview(
+        genre: Genre,
+        waitForFly: CompletableDeferred<Unit>? = null,
+    ) {
         previewJob?.cancel()
         audioPlayer.stop()
         _previewTracks.value = emptyList()
@@ -209,6 +218,11 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
                     era = currentSettings.eraFilter,
                 )
             }.getOrDefault(emptyList())
+
+            // Wait for camera fly-over to land before initializing ExoPlayer codecs on main thread.
+            if (waitForFly != null) {
+                withTimeoutOrNull(1600L) { waitForFly.await() }
+            }
 
             _isLoadingPreview.value = false
             _previewTracks.value = tracks

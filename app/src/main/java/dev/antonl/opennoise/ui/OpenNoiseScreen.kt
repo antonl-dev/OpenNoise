@@ -122,13 +122,7 @@ fun OpenNoiseScreen(
     val favoriteNames by viewModel.favoriteNames.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
-    val nearbyGenres by viewModel.nearbyGenres.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
-    val previewTracks by viewModel.previewTracks.collectAsState()
-    val trackIndex by viewModel.trackIndex.collectAsState()
-    val previewTrack by viewModel.previewTrack.collectAsState()
-    val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
 
@@ -231,6 +225,7 @@ fun OpenNoiseScreen(
                 isDark = isDark,
                 showBackgroundDots = settings.showBackgroundDots,
                 largeLabels = settings.largeLabels,
+                onFlyFinished = viewModel::onFlyFinished,
                 onSelectGenre = { genre ->
                     focusManager.clearFocus()
                     viewModel.selectGenre(genre, centerCamera = false)
@@ -388,37 +383,20 @@ fun OpenNoiseScreen(
                 )
             }
 
-            // Bottom Selected Genre Mini-Player
-            AnimatedVisibility(
-                visible = selectedGenre != null,
+            // Bottom Selected Genre Mini-Player (isolated from map recompositions)
+            MiniPlayerOverlay(
+                viewModel = viewModel,
+                selectedGenre = selectedGenre,
+                favoriteNames = favoriteNames,
+                visibleClients = visibleClients,
+                resolvedPackages = resolvedPackages,
+                onOpenClient = { client, genreName ->
+                    openMusicClient(context, client, resolvedPackages[client], genreName)
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                selectedGenre?.let { genre ->
-                    GenrePreviewCard(
-                        genre = genre,
-                        isFavorite = genre.name in favoriteNames,
-                        nearbyGenres = nearbyGenres,
-                        previewTrack = previewTrack,
-                        trackCount = previewTracks.size,
-                        trackIndex = trackIndex,
-                        isLoading = isLoadingPreview,
-                        isPlaying = isPlaying,
-                        onToggleFavorite = { viewModel.toggleFavorite(genre) },
-                        onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
-                        onTogglePlay = viewModel::togglePlayPause,
-                        onPreviousTrack = viewModel::previousTrack,
-                        onNextTrack = viewModel::nextTrack,
-                        onClose = viewModel::clearSelection,
-                        visibleClients = visibleClients,
-                        resolvedPackages = resolvedPackages,
-                        onOpenClient = { client ->
-                            openMusicClient(context, client, resolvedPackages[client], genre.name)
-                        },
-                    )
-                }
-            }
+            )
         }
 
         if (activeTab == NavTab.FAVORITES) {
@@ -699,6 +677,51 @@ private fun SettingsToggleRow(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun MiniPlayerOverlay(
+    viewModel: OpenNoiseViewModel,
+    selectedGenre: Genre?,
+    favoriteNames: Set<String>,
+    visibleClients: List<MusicClient>,
+    resolvedPackages: Map<MusicClient, String?>,
+    onOpenClient: (MusicClient, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val nearbyGenres by viewModel.nearbyGenres.collectAsState()
+    val previewTracks by viewModel.previewTracks.collectAsState()
+    val trackIndex by viewModel.trackIndex.collectAsState()
+    val previewTrack by viewModel.previewTrack.collectAsState()
+    val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+
+    AnimatedVisibility(
+        visible = selectedGenre != null,
+        modifier = modifier,
+    ) {
+        selectedGenre?.let { genre ->
+            GenrePreviewCard(
+                genre = genre,
+                isFavorite = genre.name in favoriteNames,
+                nearbyGenres = nearbyGenres,
+                previewTrack = previewTrack,
+                trackCount = previewTracks.size,
+                trackIndex = trackIndex,
+                isLoading = isLoadingPreview,
+                isPlaying = isPlaying,
+                onToggleFavorite = { viewModel.toggleFavorite(genre) },
+                onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
+                onTogglePlay = viewModel::togglePlayPause,
+                onPreviousTrack = viewModel::previousTrack,
+                onNextTrack = viewModel::nextTrack,
+                onClose = viewModel::clearSelection,
+                visibleClients = visibleClients,
+                resolvedPackages = resolvedPackages,
+                onOpenClient = { client -> onOpenClient(client, genre.name) },
+            )
+        }
     }
 }
 
