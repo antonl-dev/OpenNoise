@@ -2,6 +2,7 @@ package dev.antonl.opennoise.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -134,18 +135,15 @@ fun OpenNoiseScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
-    val installedPackages = remember(context) {
-        MusicClient.entries
-            .filter { isPackageInstalled(context, it.packageName) }
-            .map { it.packageName }
-            .toSet()
+    val resolvedPackages = remember(context) {
+        MusicClient.entries.associateWith { resolveClientPackage(context, it) }
     }
-    val visibleClients = remember(settings.customClients, installedPackages) {
+    val visibleClients = remember(settings.customClients, resolvedPackages) {
         val custom = settings.customClients
         if (custom != null) {
             MusicClient.entries.filter { it in custom }
         } else {
-            MusicClient.entries.filter { it.defaultVisible || it.packageName in installedPackages }
+            MusicClient.entries.filter { it.defaultVisible || resolvedPackages[it] != null }
         }
     }
 
@@ -414,8 +412,9 @@ fun OpenNoiseScreen(
                         onNextTrack = viewModel::nextTrack,
                         onClose = viewModel::clearSelection,
                         visibleClients = visibleClients,
+                        resolvedPackages = resolvedPackages,
                         onOpenClient = { client ->
-                            openMusicClient(context, client, genre.name)
+                            openMusicClient(context, client, resolvedPackages[client], genre.name)
                         },
                     )
                 }
@@ -720,6 +719,7 @@ private fun GenrePreviewCard(
     onNextTrack: () -> Unit,
     onClose: () -> Unit,
     visibleClients: List<MusicClient>,
+    resolvedPackages: Map<MusicClient, String?>,
     onOpenClient: (MusicClient) -> Unit,
 ) {
     val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
@@ -894,7 +894,7 @@ private fun GenrePreviewCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     visibleClients.forEach { client ->
-                        val icon = rememberAppIcon(client.packageName)
+                        val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
                         OutlinedButton(
                             onClick = { onOpenClient(client) },
                             modifier = Modifier.weight(1f),
@@ -911,7 +911,7 @@ private fun GenrePreviewCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(visibleClients, key = { it.name }) { client ->
-                        val icon = rememberAppIcon(client.packageName)
+                        val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
                         OutlinedButton(onClick = { onOpenClient(client) }) {
                             AppButtonIcon(icon = icon)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -987,7 +987,29 @@ private fun isPackageInstalled(context: Context, packageName: String): Boolean {
     }.isSuccess
 }
 
-private fun openMusicClient(context: Context, client: MusicClient, query: String) {
+private fun resolveClientPackage(context: Context, client: MusicClient): String? {
+    if (isPackageInstalled(context, client.packageName)) return client.packageName
+    val pm = context.packageManager
+    val browserPackages = pm.queryIntentActivities(
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+        PackageManager.MATCH_DEFAULT_ONLY,
+    ).map { it.activityInfo.packageName }.toSet()
+
+    val handlers = pm.queryIntentActivities(
+        Intent(Intent.ACTION_VIEW, Uri.parse(client.webUrl("music"))),
+        PackageManager.MATCH_DEFAULT_ONLY,
+    )
+    return handlers.firstOrNull { it.activityInfo.packageName !in browserPackages }
+        ?.activityInfo
+        ?.packageName
+}
+
+private fun openMusicClient(
+    context: Context,
+    client: MusicClient,
+    resolvedPkg: String?,
+    query: String,
+) {
     val appUri = client.appUri(query)
     if (appUri != null) {
         val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(appUri)).apply {
@@ -999,9 +1021,9 @@ private fun openMusicClient(context: Context, client: MusicClient, query: String
         }
     }
     val webUrl = client.webUrl(query)
-    if (isPackageInstalled(context, client.packageName)) {
+    if (resolvedPkg != null) {
         val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
-            setPackage(client.packageName)
+            setPackage(resolvedPkg)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (targeted.resolveActivity(context.packageManager) != null) {
