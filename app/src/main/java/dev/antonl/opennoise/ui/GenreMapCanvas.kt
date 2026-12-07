@@ -40,15 +40,17 @@ import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.model.Genre
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Hardware-accelerated 2D scatter-plot canvas for exploring 5,400+ music genres
- * with momentum fling physics and exact text-width collision culling.
+ * 120fps hardware-accelerated 2D scatter-plot canvas using precomputed world-space LOD
+ * and spatial bucket culling (zero per-frame text measurement or screen-grid flicker).
  */
 @Composable
 fun GenreMapCanvas(
     genres: List<Genre>,
+    buckets: Array<List<Genre>>,
     selectedGenre: Genre?,
     cameraTarget: Genre?,
     onSelectGenre: (Genre) -> Unit,
@@ -57,9 +59,7 @@ fun GenreMapCanvas(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val tapRadiusPx = with(density) { 54.dp.toPx() }
-    val baseTextSizePx = with(density) { 17.5.dp.toPx() }
-    val cellWidthPx = with(density) { 30.dp.toPx() }
-    val cellHeightPx = with(density) { 44.dp.toPx() }
+    val baseTextSizePx = with(density) { 17.dp.toPx() }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(0.95f) }
@@ -96,6 +96,12 @@ fun GenreMapCanvas(
             textSize = baseTextSizePx
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
+        }
+    }
+
+    val dotPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
         }
     }
 
@@ -165,13 +171,14 @@ fun GenreMapCanvas(
                 detectTapGestures { tap ->
                     var closest: Genre? = null
                     var minScore = Float.MAX_VALUE
+                    val approxCharHalfW = textPaint.textSize * 0.28f
                     for (genre in genres) {
                         val sx = genre.x * scale + offsetX
                         val sy = genre.y * scale + offsetY
-                        val dx = kotlin.math.abs(sx - tap.x)
-                        val dy = kotlin.math.abs(sy - tap.y)
-                        val approxHalfW = (genre.name.length * textPaint.textSize * 0.28f).coerceAtLeast(tapRadiusPx)
-                        if (dx <= approxHalfW && dy <= tapRadiusPx) {
+                        val dx = abs(sx - tap.x)
+                        val dy = abs(sy - tap.y)
+                        val halfW = (genre.name.length * approxCharHalfW).coerceAtLeast(tapRadiusPx)
+                        if (dx <= halfW && dy <= tapRadiusPx) {
                             val score = hypot(dx * 0.5f, dy)
                             if (score < minScore) {
                                 minScore = score
@@ -185,100 +192,83 @@ fun GenreMapCanvas(
                 }
             }
     ) {
+        if (buckets.isEmpty()) return@Canvas
+
         val w = size.width
         val h = size.height
-        val marginX = 240f
-        val marginY = 80f
+        val curScale = scale
+        val curOffsetX = offsetX
+        val curOffsetY = offsetY
 
-        val cols = ((w / cellWidthPx).toInt() + 2).coerceAtLeast(1)
-        val rows = ((h / cellHeightPx).toInt() + 2).coerceAtLeast(1)
-        val occupied = BooleanArray(cols * rows)
+        // Compute visible world-space bounds with margin
+        val worldLeft = (-240f - curOffsetX) / curScale
+        val worldRight = (w + 240f - curOffsetX) / curScale
+        val worldTop = (-80f - curOffsetY) / curScale
+        val worldBottom = (h + 80f - curOffsetY) / curScale
 
-        val dotRadius = (4.0f + scale * 2.2f).coerceIn(3.5f, 9f)
-        textPaint.textSize = (baseTextSizePx * (0.90f + scale * 0.14f)).coerceIn(36f, 56f)
+        val colStart = (worldLeft / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+        val colEnd = (worldRight / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+        val rowStart = (worldTop / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
+        val rowEnd = (worldBottom / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
 
-        // Reserve selected genre's exact label span first so it is always legible.
-        if (selectedGenre != null) {
-            val sx = selectedGenre.x * scale + offsetX
-            val sy = selectedGenre.y * scale + offsetY
-            if (sx in -marginX..(w + marginX) && sy in -marginY..(h + marginY)) {
-                val halfW = textPaint.measureText(selectedGenre.name) / 2f + 24f
-                val startCol = ((sx - halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
-                val endCol = ((sx + halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
-                val row = (sy / cellHeightPx).toInt().coerceIn(0, rows - 1)
-                for (c in startCol..endCol) {
-                    occupied[row * cols + c] = true
-                }
-            }
-        }
+        val dotRadius = (4.0f + curScale * 2.0f).coerceIn(3.5f, 8.5f)
+        val textSize = (baseTextSizePx * (0.90f + curScale * 0.12f)).coerceIn(36f, 54f)
+        textPaint.textSize = textSize
+        val textBaselineOffset = textSize * 0.35f
 
-        for (genre in genres) {
-            val sx = genre.x * scale + offsetX
-            val sy = genre.y * scale + offsetY
+        val native = drawContext.canvas.nativeCanvas
 
-            if (sx < -marginX || sx > w + marginX || sy < -marginY || sy > h + marginY) {
-                continue
-            }
+        for (r in rowStart..rowEnd) {
+            val rowOffset = r * GenreRepository.BUCKET_COLS
+            for (c in colStart..colEnd) {
+                val bucket = buckets[rowOffset + c]
+                for (i in 0 until bucket.size) {
+                    val genre = bucket[i]
+                    val sx = genre.x * curScale + curOffsetX
+                    val sy = genre.y * curScale + curOffsetY
+                    val isSelected = genre == selectedGenre
 
-            val isSelected = genre == selectedGenre
-            val composeColor = Color(genre.colorArgb)
-            val row = (sy / cellHeightPx).toInt().coerceIn(0, rows - 1)
+                    // Smooth alpha fade-in as zoom crosses genre.minScale (zero popping!)
+                    val labelAlpha = if (isSelected) {
+                        1f
+                    } else {
+                        ((curScale - genre.minScale + 0.12f) / 0.22f).coerceIn(0f, 1f)
+                    }
 
-            var canDrawLabel = isSelected
-            if (!isSelected) {
-                val halfW = textPaint.measureText(genre.name) / 2f + 16f
-                val startCol = ((sx - halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
-                val endCol = ((sx + halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
-                var free = true
-                for (c in startCol..endCol) {
-                    if (occupied[row * cols + c]) {
-                        free = false
-                        break
+                    dotPaint.color = if (isSelected) android.graphics.Color.WHITE else genre.colorArgb
+                    dotPaint.alpha = if (isSelected) 255 else (80 + (labelAlpha * 150f).toInt()).coerceIn(80, 230)
+                    native.drawCircle(
+                        sx,
+                        sy,
+                        if (isSelected) dotRadius * 1.4f else dotRadius,
+                        dotPaint,
+                    )
+
+                    if (labelAlpha > 0.04f) {
+                        if (isSelected) {
+                            val textWidth = textPaint.measureText(genre.name)
+                            val padX = 28f
+                            val padY = 18f
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = 0.80f),
+                                topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY),
+                                size = Size(textWidth + padX * 2f, textSize + padY * 2f),
+                                cornerRadius = CornerRadius(50f, 50f),
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.88f),
+                                topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY),
+                                size = Size(textWidth + padX * 2f, textSize + padY * 2f),
+                                cornerRadius = CornerRadius(50f, 50f),
+                                style = Stroke(width = 2.5f),
+                            )
+                        }
+
+                        textPaint.color = if (isSelected) android.graphics.Color.WHITE else genre.colorArgb
+                        textPaint.alpha = (labelAlpha * 255f).toInt().coerceIn(0, 255)
+                        native.drawText(genre.name, sx, sy + textBaselineOffset, textPaint)
                     }
                 }
-                if (free) {
-                    canDrawLabel = true
-                    for (c in startCol..endCol) {
-                        occupied[row * cols + c] = true
-                    }
-                }
-            }
-
-            drawCircle(
-                color = if (isSelected) Color.White else composeColor.copy(alpha = if (canDrawLabel) 0.9f else 0.35f),
-                radius = if (isSelected) dotRadius * 1.4f else dotRadius,
-                center = Offset(sx, sy),
-            )
-
-            if (canDrawLabel) {
-                textPaint.color = if (isSelected) android.graphics.Color.WHITE else genre.colorArgb
-                val textY = sy + textPaint.textSize * 0.35f
-
-                if (isSelected) {
-                    val textWidth = textPaint.measureText(genre.name)
-                    val padX = 28f
-                    val padY = 18f
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = 0.78f),
-                        topLeft = Offset(sx - textWidth / 2f - padX, sy - textPaint.textSize / 2f - padY),
-                        size = Size(textWidth + padX * 2f, textPaint.textSize + padY * 2f),
-                        cornerRadius = CornerRadius(50f, 50f),
-                    )
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.85f),
-                        topLeft = Offset(sx - textWidth / 2f - padX, sy - textPaint.textSize / 2f - padY),
-                        size = Size(textWidth + padX * 2f, textPaint.textSize + padY * 2f),
-                        cornerRadius = CornerRadius(50f, 50f),
-                        style = Stroke(width = 2.5f),
-                    )
-                }
-
-                drawContext.canvas.nativeCanvas.drawText(
-                    genre.name,
-                    sx,
-                    textY,
-                    textPaint,
-                )
             }
         }
     }

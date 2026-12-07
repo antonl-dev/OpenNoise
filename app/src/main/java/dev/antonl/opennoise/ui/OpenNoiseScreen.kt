@@ -68,6 +68,7 @@ import dev.antonl.opennoise.model.PreviewTrack
 @Composable
 fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val genres by viewModel.genres.collectAsState()
+    val buckets by viewModel.buckets.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val showFavorites by viewModel.showFavorites.collectAsState()
@@ -85,6 +86,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     Box(modifier = Modifier.fillMaxSize()) {
         GenreMapCanvas(
             genres = genres,
+            buckets = buckets,
             selectedGenre = selectedGenre,
             cameraTarget = cameraTarget,
             onSelectGenre = { genre ->

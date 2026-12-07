@@ -33,6 +33,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _genres = MutableStateFlow<List<Genre>>(emptyList())
     val genres: StateFlow<List<Genre>> = _genres.asStateFlow()
 
+    private val _buckets = MutableStateFlow<Array<List<Genre>>>(emptyArray())
+    val buckets: StateFlow<Array<List<Genre>>> = _buckets.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -80,7 +83,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
-            _genres.value = genreRepository.loadGenres()
+            val data = genreRepository.loadGenres()
+            _genres.value = data.genres
+            _buckets.value = data.buckets
         }
     }
 

@@ -7,13 +7,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import kotlin.math.abs
 
 /**
- * Loads and normalizes the bundled Every Noise genre dataset from assets.
+ * Loads the bundled Every Noise genre dataset, assigns stable world-space LOD zoom thresholds
+ * so labels never flicker while panning, and builds a spatial grid index for 120fps culling.
  */
 class GenreRepository(private val context: Context) {
 
-    suspend fun loadGenres(): List<Genre> = withContext(Dispatchers.IO) {
+    suspend fun loadGenres(): GenreMapData = withContext(Dispatchers.IO) {
         val raw = mutableListOf<RawGenre>()
         var minX = Float.MAX_VALUE
         var maxX = Float.MIN_VALUE
@@ -22,8 +24,7 @@ class GenreRepository(private val context: Context) {
 
         context.assets.open("genres.csv").use { input ->
             BufferedReader(InputStreamReader(input)).use { reader ->
-                // Skip header: genre,x,y,hex_colour
-                reader.readLine()
+                reader.readLine() // header
                 var line = reader.readLine()
                 while (line != null) {
                     val lastComma = line.lastIndexOf(',')
@@ -53,8 +54,7 @@ class GenreRepository(private val context: Context) {
         val spanX = (maxX - minX).coerceAtLeast(1f)
         val spanY = (maxY - minY).coerceAtLeast(1f)
 
-        // Map into a comfortable 2D world space (4000 x 16000) preserving the tall scatter layout.
-        raw.map { item ->
+        val positioned = raw.map { item ->
             Genre(
                 name = item.name,
                 x = ((item.x - minX) / spanX) * WORLD_WIDTH,
@@ -62,6 +62,83 @@ class GenreRepository(private val context: Context) {
                 colorArgb = item.colorArgb,
             )
         }
+
+        val withLod = assignWorldSpaceLod(positioned)
+        val buckets = buildSpatialBuckets(withLod)
+        GenreMapData(genres = withLod, buckets = buckets)
+    }
+
+    /**
+     * Assigns each genre a fixed `minScale` using greedy world-space bounding-box placement
+     * across zoom tiers. Because `minScale` is fixed in world space, panning never causes
+     * labels to pop in/out or flip-flop.
+     */
+    private fun assignWorldSpaceLod(genres: List<Genre>): List<Genre> {
+        val count = genres.size
+        val minScales = FloatArray(count) { 3.2f }
+        val halfWidthsPx = FloatArray(count) { i -> genres[i].name.length * 14.5f + 28f }
+        val halfHeightPx = 34f
+
+        // Spatial hash of already-placed labels for fast O(1) neighbor checks
+        val cellW = 350f
+        val cellH = 350f
+        val cols = (WORLD_WIDTH / cellW).toInt() + 2
+        val rows = (WORLD_HEIGHT / cellH).toInt() + 2
+        val placedInCell = Array(cols * rows) { mutableListOf<Int>() }
+
+        val tiers = floatArrayOf(0.28f, 0.45f, 0.68f, 0.95f, 1.30f, 1.75f, 2.35f)
+        for (tierScale in tiers) {
+            val scalePad = 1f / tierScale
+            for (i in 0 until count) {
+                if (minScales[i] < 3.0f) continue // already placed at an earlier tier
+                val g = genres[i]
+                val hw = halfWidthsPx[i] * scalePad
+                val hh = halfHeightPx * scalePad
+
+                val c0 = ((g.x - hw - 400f) / cellW).toInt().coerceIn(0, cols - 1)
+                val c1 = ((g.x + hw + 400f) / cellW).toInt().coerceIn(0, cols - 1)
+                val r0 = ((g.y - hh - 150f) / cellH).toInt().coerceIn(0, rows - 1)
+                val r1 = ((g.y + hh + 150f) / cellH).toInt().coerceIn(0, rows - 1)
+
+                var collides = false
+                outer@ for (r in r0..r1) {
+                    val rowOffset = r * cols
+                    for (c in c0..c1) {
+                        val list = placedInCell[rowOffset + c]
+                        for (k in 0 until list.size) {
+                            val otherIdx = list[k]
+                            val other = genres[otherIdx]
+                            val otherHw = halfWidthsPx[otherIdx] * scalePad
+                            if (abs(g.x - other.x) < (hw + otherHw) && abs(g.y - other.y) < (hh * 2f)) {
+                                collides = true
+                                break@outer
+                            }
+                        }
+                    }
+                }
+
+                if (!collides) {
+                    minScales[i] = tierScale
+                    val gc = (g.x / cellW).toInt().coerceIn(0, cols - 1)
+                    val gr = (g.y / cellH).toInt().coerceIn(0, rows - 1)
+                    placedInCell[gr * cols + gc].add(i)
+                }
+            }
+        }
+
+        return genres.mapIndexed { index, genre ->
+            genre.copy(minScale = minScales[index])
+        }
+    }
+
+    private fun buildSpatialBuckets(genres: List<Genre>): Array<List<Genre>> {
+        val buckets = Array(BUCKET_COLS * BUCKET_ROWS) { mutableListOf<Genre>() }
+        for (genre in genres) {
+            val col = (genre.x / BUCKET_WIDTH).toInt().coerceIn(0, BUCKET_COLS - 1)
+            val row = (genre.y / BUCKET_HEIGHT).toInt().coerceIn(0, BUCKET_ROWS - 1)
+            buckets[row * BUCKET_COLS + col].add(genre)
+        }
+        return Array(buckets.size) { i -> buckets[i] }
     }
 
     private data class RawGenre(
@@ -74,5 +151,14 @@ class GenreRepository(private val context: Context) {
     companion object {
         const val WORLD_WIDTH = 7000f
         const val WORLD_HEIGHT = 28000f
+        const val BUCKET_COLS = 14
+        const val BUCKET_ROWS = 56
+        const val BUCKET_WIDTH = WORLD_WIDTH / BUCKET_COLS
+        const val BUCKET_HEIGHT = WORLD_HEIGHT / BUCKET_ROWS
     }
 }
+
+data class GenreMapData(
+    val genres: List<Genre>,
+    val buckets: Array<List<Genre>>,
+)
