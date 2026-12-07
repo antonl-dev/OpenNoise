@@ -1,0 +1,20 @@
+package dev.antonl.opennoise.model
+
+/**
+ * Represents a single music genre node on the 2D scatter-plot map.
+ */
+data class Genre(
+    val name: String,
+    val x: Float,
+    val y: Float,
+    val colorArgb: Int,
+)
+
+/**
+ * Represents a 30-second audio preview track fetched for a genre.
+ */
+data class PreviewTrack(
+    val trackName: String,
+    val artistName: String,
+    val previewUrl: String,
+)
