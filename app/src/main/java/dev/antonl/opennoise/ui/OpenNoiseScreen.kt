@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,9 +54,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,12 +78,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import dev.antonl.opennoise.model.AppSettings
 import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
@@ -89,8 +94,16 @@ import kotlinx.coroutines.withContext
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
+private enum class NavTab {
+    MAP,
+    ERA,
+    FAVORITES,
+    SETTINGS,
+    SEARCH,
+}
+
 /**
- * Main screen combining the interactive genre map, search/favorites overlay, random jump, and mini-player.
+ * Main screen combining the 120fps genre map, bottom navigation bar, mini-player, and overlays.
  */
 @Composable
 fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
@@ -98,7 +111,6 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val buckets by viewModel.buckets.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
-    val showFavorites by viewModel.showFavorites.collectAsState()
     val favoriteNames by viewModel.favoriteNames.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
@@ -110,253 +122,308 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
 
-    var showSettings by remember { mutableStateOf(false) }
-    var showTimeTravel by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(NavTab.MAP) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        GenreMapCanvas(
-            genres = genres,
-            buckets = buckets,
-            selectedGenre = selectedGenre,
-            cameraTarget = cameraTarget,
-            showBackgroundDots = settings.showBackgroundDots,
-            largeLabels = settings.largeLabels,
-            onSelectGenre = { genre ->
-                focusManager.clearFocus()
-                viewModel.selectGenre(genre, centerCamera = false)
-            },
-        )
-
-        // Top Search & Favorites Overlay
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .align(Alignment.TopCenter),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xE6161A22),
-                tonalElevation = 6.dp,
+    Scaffold(
+        containerColor = Color.Black,
+        bottomBar = {
+            NavigationBar(
+                containerColor = Color(0xF50E1117),
+                contentColor = Color.White,
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = viewModel::updateSearchQuery,
-                    placeholder = {
-                        Text(
-                            text = if (showFavorites) "Saved genres (${favoriteNames.size})" else "Search ${genres.size} genres...",
-                            color = Color(0xFF8E96A4),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                val itemColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Color.White,
+                    selectedTextColor = Color.White,
+                    indicatorColor = Color(0xFF232A38),
+                    unselectedIconColor = Color(0xFF8E96A4),
+                    unselectedTextColor = Color(0xFF8E96A4),
+                )
+
+                NavigationBarItem(
+                    selected = activeTab == NavTab.MAP,
+                    onClick = {
+                        focusManager.clearFocus()
+                        activeTab = NavTab.MAP
                     },
-                    leadingIcon = {
+                    icon = { Icon(Icons.Rounded.Map, contentDescription = "Map") },
+                    label = { Text("Map") },
+                    colors = itemColors,
+                )
+                NavigationBarItem(
+                    selected = activeTab == NavTab.ERA,
+                    onClick = {
+                        focusManager.clearFocus()
+                        activeTab = if (activeTab == NavTab.ERA) NavTab.MAP else NavTab.ERA
+                    },
+                    icon = {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search",
-                            tint = Color(0xFF9AA3B2),
+                            Icons.Rounded.HourglassBottom,
+                            contentDescription = "Era",
+                            tint = if (settings.eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else Color.Unspecified,
                         )
                     },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.updateSearchQuery("") }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear",
-                                        tint = Color(0xFF9AA3B2),
-                                    )
-                                }
-                            }
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                showTimeTravel = !showTimeTravel
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.HourglassBottom,
-                                    contentDescription = "Time Travel",
-                                    tint = if (settings.eraFilter != EraFilter.ALL || showTimeTravel) Color(0xFFFFB74D) else Color(0xFF9AA3B2),
-                                )
-                            }
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                viewModel.toggleShowFavorites()
-                            }) {
-                                Icon(
-                                    imageVector = if (showFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "Favorites",
-                                    tint = if (showFavorites) Color(0xFFFF6B8B) else Color(0xFF9AA3B2),
-                                )
-                            }
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                showSettings = true
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = "Settings",
-                                    tint = Color(0xFF9AA3B2),
-                                )
-                            }
-                        }
+                    label = { Text(if (settings.eraFilter == EraFilter.ALL) "Era" else settings.eraFilter.label) },
+                    colors = itemColors,
+                )
+                NavigationBarItem(
+                    selected = activeTab == NavTab.FAVORITES,
+                    onClick = {
+                        focusManager.clearFocus()
+                        activeTab = if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES
                     },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+                    icon = { Icon(Icons.Rounded.Favorite, contentDescription = "Favorites") },
+                    label = { Text("Saved") },
+                    colors = itemColors,
+                )
+                NavigationBarItem(
+                    selected = activeTab == NavTab.SETTINGS,
+                    onClick = {
+                        focusManager.clearFocus()
+                        activeTab = NavTab.SETTINGS
+                    },
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings") },
+                    colors = itemColors,
+                )
+                NavigationBarItem(
+                    selected = activeTab == NavTab.SEARCH,
+                    onClick = {
+                        activeTab = if (activeTab == NavTab.SEARCH) NavTab.MAP else NavTab.SEARCH
+                    },
+                    icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
+                    label = { Text("Search") },
+                    colors = itemColors,
                 )
             }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding()),
+        ) {
+            GenreMapCanvas(
+                genres = genres,
+                buckets = buckets,
+                selectedGenre = selectedGenre,
+                cameraTarget = cameraTarget,
+                showBackgroundDots = settings.showBackgroundDots,
+                largeLabels = settings.largeLabels,
+                onSelectGenre = { genre ->
+                    focusManager.clearFocus()
+                    viewModel.selectGenre(genre, centerCamera = false)
+                },
+            )
 
-            AnimatedVisibility(visible = showTimeTravel) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xEB161A22),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        items(EraFilter.entries) { era ->
-                            FilterChip(
-                                selected = settings.eraFilter == era,
-                                onClick = { viewModel.updateEraFilter(era) },
-                                label = { Text(era.label) },
+            // Top Contextual Bar (only visible when Search or Era tab is active)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .align(Alignment.TopCenter),
+            ) {
+                AnimatedVisibility(visible = activeTab == NavTab.SEARCH) {
+                    Column {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xEB161A22),
+                            tonalElevation = 6.dp,
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = viewModel::updateSearchQuery,
+                                placeholder = {
+                                    Text(
+                                        text = "Search ${genres.size} genres...",
+                                        color = Color(0xFF8E96A4),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search",
+                                        tint = Color(0xFF9AA3B2),
+                                    )
+                                },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            if (searchQuery.isNotEmpty()) {
+                                                viewModel.updateSearchQuery("")
+                                            } else {
+                                                focusManager.clearFocus()
+                                                activeTab = NavTab.MAP
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Close search",
+                                            tint = Color(0xFF9AA3B2),
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+
+                        AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xF2161A22),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .heightIn(max = 260.dp),
+                            ) {
+                                LazyColumn {
+                                    items(searchResults, key = { it.name }) { genre ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    focusManager.clearFocus()
+                                                    viewModel.updateSearchQuery("")
+                                                    activeTab = NavTab.MAP
+                                                    viewModel.selectGenre(genre, centerCamera = true)
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(genre.colorArgb)),
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = genre.name,
+                                                color = Color(genre.colorArgb),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                            )
+                                        }
+                                        HorizontalDivider(color = Color(0xFF232834))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = activeTab == NavTab.ERA) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xEB161A22),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            items(EraFilter.entries) { era ->
+                                FilterChip(
+                                    selected = settings.eraFilter == era,
+                                    onClick = { viewModel.updateEraFilter(era) },
+                                    label = { Text(era.label) },
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            AnimatedVisibility(visible = searchResults.isNotEmpty() || (showFavorites && searchQuery.isEmpty())) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xF2161A22),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .heightIn(max = 260.dp),
-                ) {
-                    if (searchResults.isEmpty()) {
-                        Text(
-                            text = "No favorite genres yet — tap the heart on any genre!",
-                            color = Color(0xFF8E96A4),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    } else {
-                        LazyColumn {
-                            items(searchResults, key = { it.name }) { genre ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            viewModel.updateSearchQuery("")
-                                            viewModel.selectGenre(genre, centerCamera = true)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(genre.colorArgb)),
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = genre.name,
-                                        color = Color(genre.colorArgb),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                                HorizontalDivider(color = Color(0xFF232834))
-                            }
-                        }
-                    }
+            // Random Genre FAB
+            FloatingActionButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    viewModel.jumpToRandomGenre()
+                },
+                containerColor = Color(0xFF1F2633),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = 16.dp,
+                        bottom = if (selectedGenre != null) 256.dp else 16.dp,
+                    ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = "Random genre",
+                )
+            }
+
+            // Bottom Selected Genre Mini-Player
+            AnimatedVisibility(
+                visible = selectedGenre != null,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                selectedGenre?.let { genre ->
+                    GenrePreviewCard(
+                        genre = genre,
+                        isFavorite = genre.name in favoriteNames,
+                        nearbyGenres = nearbyGenres,
+                        previewTrack = previewTrack,
+                        trackCount = previewTracks.size,
+                        trackIndex = trackIndex,
+                        isLoading = isLoadingPreview,
+                        isPlaying = isPlaying,
+                        onToggleFavorite = { viewModel.toggleFavorite(genre) },
+                        onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
+                        onTogglePlay = viewModel::togglePlayPause,
+                        onPreviousTrack = viewModel::previousTrack,
+                        onNextTrack = viewModel::nextTrack,
+                        onClose = viewModel::clearSelection,
+                        onOpenSpotify = {
+                            openExternalSearch(
+                                context,
+                                "spotify:search:${genre.name}",
+                                "https://open.spotify.com/search/${Uri.encode(genre.name)}",
+                            )
+                        },
+                        onOpenYouTubeMusic = {
+                            openExternalSearch(
+                                context,
+                                null,
+                                "https://music.youtube.com/search?q=${Uri.encode(genre.name)}",
+                            )
+                        },
+                    )
                 }
             }
         }
 
-        // Random Genre FAB
-        FloatingActionButton(
-            onClick = {
-                focusManager.clearFocus()
-                viewModel.jumpToRandomGenre()
-            },
-            containerColor = Color(0xFF1F2633),
-            contentColor = Color.White,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(
-                    end = 16.dp,
-                    bottom = if (selectedGenre != null) 272.dp else 20.dp,
-                ),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shuffle,
-                contentDescription = "Random genre",
+        if (activeTab == NavTab.FAVORITES) {
+            FavoritesSheet(
+                favoriteGenres = genres.filter { it.name in favoriteNames },
+                onDismiss = { activeTab = NavTab.MAP },
+                onSelectGenre = { genre ->
+                    activeTab = NavTab.MAP
+                    viewModel.selectGenre(genre, centerCamera = true)
+                },
             )
         }
 
-        // Bottom Selected Genre Mini-Player + Nearby Genres
-        AnimatedVisibility(
-            visible = selectedGenre != null,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(16.dp),
-        ) {
-            selectedGenre?.let { genre ->
-                GenrePreviewCard(
-                    genre = genre,
-                    isFavorite = genre.name in favoriteNames,
-                    nearbyGenres = nearbyGenres,
-                    previewTrack = previewTrack,
-                    trackCount = previewTracks.size,
-                    trackIndex = trackIndex,
-                    isLoading = isLoadingPreview,
-                    isPlaying = isPlaying,
-                    onToggleFavorite = { viewModel.toggleFavorite(genre) },
-                    onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
-                    onTogglePlay = viewModel::togglePlayPause,
-                    onPreviousTrack = viewModel::previousTrack,
-                    onNextTrack = viewModel::nextTrack,
-                    onClose = viewModel::clearSelection,
-                    onOpenSpotify = {
-                        openExternalSearch(
-                            context,
-                            "spotify:search:${genre.name}",
-                            "https://open.spotify.com/search/${Uri.encode(genre.name)}",
-                        )
-                    },
-                    onOpenYouTubeMusic = {
-                        openExternalSearch(
-                            context,
-                            null,
-                            "https://music.youtube.com/search?q=${Uri.encode(genre.name)}",
-                        )
-                    },
-                )
-            }
-        }
-
-        if (showSettings) {
+        if (activeTab == NavTab.SETTINGS) {
             SettingsSheet(
                 settings = settings,
-                onDismiss = { showSettings = false },
+                onDismiss = { activeTab = NavTab.MAP },
                 onAutoPlayChange = viewModel::updateAutoPlay,
                 onPreviewSourceChange = viewModel::updatePreviewSource,
                 onShowDotsChange = viewModel::updateShowBackgroundDots,
@@ -365,6 +432,69 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     openExternalSearch(context, null, "https://github.com/antonl-dev/OpenNoise")
                 },
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FavoritesSheet(
+    favoriteGenres: List<Genre>,
+    onDismiss: () -> Unit,
+    onSelectGenre: (Genre) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141821),
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                text = "Saved Genres (${favoriteGenres.size})",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            if (favoriteGenres.isEmpty()) {
+                Text(
+                    text = "No saved genres yet — tap the heart on any genre to save it here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF9AA3B2),
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(favoriteGenres, key = { it.name }) { genre ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectGenre(genre) }
+                                .padding(vertical = 12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(genre.colorArgb)),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = genre.name,
+                                color = Color(genre.colorArgb),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        HorizontalDivider(color = Color(0xFF232834))
+                    }
+                }
+            }
         }
     }
 }
@@ -728,7 +858,7 @@ private fun rememberArtworkBitmap(url: String?): ImageBitmap? {
 @Composable
 private fun rememberAppIcon(packageName: String): ImageBitmap? {
     val context = LocalContext.current
-    return androidx.compose.runtime.remember(packageName) {
+    return remember(packageName) {
         runCatching {
             context.packageManager
                 .getApplicationIcon(packageName)
