@@ -13,6 +13,7 @@ import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewSource
 import io.github.antonldev.opennoise.model.PreviewTrack
+import io.github.antonldev.opennoise.model.StartupMode
 import io.github.antonldev.opennoise.model.ThemeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _buckets = MutableStateFlow<Array<List<Genre>>>(emptyArray())
     val buckets: StateFlow<Array<List<Genre>>> = _buckets.asStateFlow()
+
+    private val _lowZoomGenres = MutableStateFlow<List<Genre>>(emptyList())
+    val lowZoomGenres: StateFlow<List<Genre>> = _lowZoomGenres.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -87,8 +91,12 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _nearbyGenres = MutableStateFlow<List<Genre>>(emptyList())
     val nearbyGenres: StateFlow<List<Genre>> = _nearbyGenres.asStateFlow()
 
-    private val _cameraTarget = MutableStateFlow<Genre?>(null)
-    val cameraTarget: StateFlow<Genre?> = _cameraTarget.asStateFlow()
+    data class CameraTarget(val genre: Genre, val requestId: Long)
+
+    private val _cameraTarget = MutableStateFlow<CameraTarget?>(null)
+    val cameraTarget: StateFlow<CameraTarget?> = _cameraTarget.asStateFlow()
+
+    private var cameraRequestCounter = 0L
 
     private val _previewTracks = MutableStateFlow<List<PreviewTrack>>(emptyList())
     val previewTracks: StateFlow<List<PreviewTrack>> = _previewTracks.asStateFlow()
@@ -114,7 +122,21 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             val data = genreRepository.loadGenres()
             _genres.value = data.genres
             _buckets.value = data.buckets
+            _lowZoomGenres.value = data.lowZoomGenres
+            applyStartupSelection(data.genres)
         }
+    }
+
+    private fun applyStartupSelection(allGenres: List<Genre>) {
+        if (allGenres.isEmpty()) return
+        val target = when (_settings.value.startupMode) {
+            StartupMode.OVERVIEW -> null
+            StartupMode.LAST -> _historyNames.value.firstOrNull()?.let { name ->
+                allGenres.firstOrNull { it.name == name }
+            }
+            StartupMode.RANDOM -> allGenres.random()
+        }
+        target?.let { selectGenre(it, centerCamera = true) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -144,6 +166,10 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         flyDeferred?.complete(Unit)
     }
 
+    fun centerOnGenre(genre: Genre) {
+        _cameraTarget.value = CameraTarget(genre, ++cameraRequestCounter)
+    }
+
     fun selectGenre(genre: Genre, centerCamera: Boolean = false) {
         _showFavorites.value = false
         recordHistory(genre.name)
@@ -167,7 +193,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             _nearbyGenres.value = nearest
             _selectedGenre.value = genre
             if (centerCamera) {
-                _cameraTarget.value = genre
+                _cameraTarget.value = CameraTarget(genre, ++cameraRequestCounter)
             }
         }
         fetchAndPlayPreview(genre, waitForFly)
@@ -260,6 +286,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
 
+    fun updateStartupMode(mode: StartupMode) = updateSettings(_settings.value.copy(startupMode = mode))
+
     fun toggleMusicClient(client: MusicClient, currentlyVisible: List<MusicClient>) {
         val base = (_settings.value.customClients ?: currentlyVisible.toSet()).toMutableSet()
         if (!base.add(client) && base.size > 1) {
@@ -279,6 +307,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
             .putString(KEY_ERA_FILTER, updated.eraFilter.name)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
+            .putString(KEY_STARTUP_MODE, updated.startupMode.name)
         if (updated.customClients == null) {
             editor.remove(KEY_CUSTOM_CLIENTS)
         } else {
@@ -297,6 +326,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }
             .getOrDefault(ThemeMode.SYSTEM)
+        val startupName = prefs.getString(KEY_STARTUP_MODE, StartupMode.LAST.name)
+        val startup = runCatching { StartupMode.valueOf(startupName ?: "") }
+            .getOrDefault(StartupMode.LAST)
         val savedClients = prefs.getStringSet(KEY_CUSTOM_CLIENTS, null)
             ?.mapNotNull { name -> runCatching { MusicClient.valueOf(name) }.getOrNull() }
             ?.toSet()
@@ -308,6 +340,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             largeLabels = prefs.getBoolean(KEY_LARGE_LABELS, true),
             eraFilter = era,
             themeMode = theme,
+            startupMode = startup,
             customClients = savedClients,
         )
     }
@@ -338,6 +371,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_LARGE_LABELS = "large_labels"
         const val KEY_ERA_FILTER = "era_filter"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_STARTUP_MODE = "startup_mode"
         const val KEY_CUSTOM_CLIENTS = "custom_clients"
     }
 }

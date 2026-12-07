@@ -70,6 +70,15 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
+ * Startup behavior when opening OpenNoise.
+ */
+enum class StartupMode(val label: String) {
+    OVERVIEW("Overview"),
+    LAST("Last Genre"),
+    RANDOM("Random"),
+}
+
+/**
  * User-configurable app preferences persisted locally.
  */
 data class AppSettings(
@@ -79,5 +88,6 @@ data class AppSettings(
     val largeLabels: Boolean = true,
     val eraFilter: EraFilter = EraFilter.ALL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val startupMode: StartupMode = StartupMode.LAST,
     val customClients: Set<MusicClient>? = null,
 )

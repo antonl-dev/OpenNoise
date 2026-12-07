@@ -91,6 +91,7 @@ fun MiniPlayerOverlay(
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
                 onToggleFavorite = { viewModel.toggleFavorite(genre) },
+                onCenterGenre = { viewModel.centerOnGenre(genre) },
                 onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
                 onTogglePlay = viewModel::togglePlayPause,
                 onPreviousTrack = viewModel::previousTrack,
@@ -115,6 +116,7 @@ private fun GenrePreviewCard(
     isLoading: Boolean,
     isPlaying: Boolean,
     onToggleFavorite: () -> Unit,
+    onCenterGenre: () -> Unit,
     onSelectNearby: (Genre) -> Unit,
     onTogglePlay: () -> Unit,
     onPreviousTrack: () -> Unit,
@@ -132,7 +134,7 @@ private fun GenrePreviewCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            PreviewCardHeader(genre, previewTrack, isLoading, isFavorite, onToggleFavorite, onClose)
+            PreviewCardHeader(genre, previewTrack, isLoading, isFavorite, onCenterGenre, onToggleFavorite, onClose)
             if (isLoading || previewTrack != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 TrackTransportRow(genre, isLoading, isPlaying, trackIndex, trackCount, onPreviousTrack, onTogglePlay, onNextTrack)
@@ -153,6 +155,7 @@ private fun PreviewCardHeader(
     previewTrack: PreviewTrack?,
     isLoading: Boolean,
     isFavorite: Boolean,
+    onCenterGenre: () -> Unit,
     onToggleFavorite: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -182,7 +185,7 @@ private fun PreviewCardHeader(
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onCenterGenre)) {
             Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = onSurfaceSubtle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -101,6 +101,7 @@ fun OpenNoiseScreen(
 ) {
     val genres by viewModel.genres.collectAsState()
     val buckets by viewModel.buckets.collectAsState()
+    val lowZoomGenres by viewModel.lowZoomGenres.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val favoriteNames by viewModel.favoriteNames.collectAsState()
@@ -140,6 +141,7 @@ fun OpenNoiseScreen(
             GenreMapCanvas(
                 genres = genres,
                 buckets = buckets,
+                lowZoomGenres = lowZoomGenres,
                 selectedGenre = selectedGenre,
                 cameraTarget = cameraTarget,
                 isDark = isDark,
@@ -423,6 +425,7 @@ private fun OpenNoiseSheets(
             dividerColor = palette.dividerColor,
             onDismiss = onDismiss,
             onThemeModeChange = viewModel::updateThemeMode,
+            onStartupModeChange = viewModel::updateStartupMode,
             onAutoPlayChange = viewModel::updateAutoPlay,
             onPreviewSourceChange = viewModel::updatePreviewSource,
             onShowDotsChange = viewModel::updateShowBackgroundDots,
