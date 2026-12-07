@@ -4,10 +4,10 @@
   <p>An open-source (GPL-3.0) Android music genre discovery app inspired by <a href="https://everynoise.com">Every Noise at Once</a>.</p>
 </div>
 
-## Screenshots
-| Map & Mini-Player | History Pills | Settings |
-| :---: | :---: | :---: |
-| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_map_player.png" width="240" alt="Map and Mini-Player" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_history_pills.png" width="240" alt="History Pills" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_settings.png" width="240" alt="Settings" /> |
+## Screenshot
+<div align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_opennoise.png" width="280" alt="OpenNoise Screenshot" />
+</div>
 
 ## Features
 - **Interactive 120fps Genre Map:** Smooth pinch-to-zoom, fling inertia, parabolic fly-over animations, and pan across 5,453 genres with zero label flicker.
