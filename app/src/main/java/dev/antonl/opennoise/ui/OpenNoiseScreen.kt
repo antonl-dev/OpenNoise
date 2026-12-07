@@ -1,0 +1,353 @@
+package dev.antonl.opennoise.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.antonl.opennoise.model.Genre
+import dev.antonl.opennoise.model.PreviewTrack
+
+/**
+ * Main screen combining the interactive genre map, search overlay, random jump, and mini-player.
+ */
+@Composable
+fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
+    val genres by viewModel.genres.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
+    val selectedGenre by viewModel.selectedGenre.collectAsState()
+    val cameraTarget by viewModel.cameraTarget.collectAsState()
+    val previewTrack by viewModel.previewTrack.collectAsState()
+    val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        GenreMapCanvas(
+            genres = genres,
+            selectedGenre = selectedGenre,
+            cameraTarget = cameraTarget,
+            onSelectGenre = { genre ->
+                focusManager.clearFocus()
+                viewModel.selectGenre(genre, centerCamera = false)
+            },
+        )
+
+        // Top Search Overlay
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .align(Alignment.TopCenter),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xE6161A22),
+                tonalElevation = 6.dp,
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = viewModel::updateSearchQuery,
+                    placeholder = {
+                        Text(
+                            text = "Search ${genres.size} genres...",
+                            color = Color(0xFF8E96A4),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            tint = Color(0xFF9AA3B2),
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = Color(0xFF9AA3B2),
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xF2161A22),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .heightIn(max = 260.dp),
+                ) {
+                    LazyColumn {
+                        items(searchResults, key = { it.name }) { genre ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        focusManager.clearFocus()
+                                        viewModel.updateSearchQuery("")
+                                        viewModel.selectGenre(genre, centerCamera = true)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(genre.colorArgb)),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = genre.name,
+                                    color = Color(genre.colorArgb),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                            HorizontalDivider(color = Color(0xFF232834))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Random Genre FAB
+        FloatingActionButton(
+            onClick = {
+                focusManager.clearFocus()
+                viewModel.jumpToRandomGenre()
+            },
+            containerColor = Color(0xFF1F2633),
+            contentColor = Color.White,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(
+                    end = 16.dp,
+                    bottom = if (selectedGenre != null) 168.dp else 20.dp,
+                ),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shuffle,
+                contentDescription = "Random genre",
+            )
+        }
+
+        // Bottom Selected Genre Mini-Player
+        AnimatedVisibility(
+            visible = selectedGenre != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp),
+        ) {
+            selectedGenre?.let { genre ->
+                GenrePreviewCard(
+                    genre = genre,
+                    previewTrack = previewTrack,
+                    isLoading = isLoadingPreview,
+                    isPlaying = isPlaying,
+                    onTogglePlay = viewModel::togglePlayPause,
+                    onClose = viewModel::clearSelection,
+                    onOpenSpotify = { openExternalSearch(context, "spotify:search:${genre.name}", "https://open.spotify.com/search/${Uri.encode(genre.name)}") },
+                    onOpenYouTubeMusic = { openExternalSearch(context, null, "https://music.youtube.com/search?q=${Uri.encode(genre.name)}") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenrePreviewCard(
+    genre: Genre,
+    previewTrack: PreviewTrack?,
+    isLoading: Boolean,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    onClose: () -> Unit,
+    onOpenSpotify: () -> Unit,
+    onOpenYouTubeMusic: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xF5181C26),
+        tonalElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(Color(genre.colorArgb)),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = genre.name,
+                        color = Color(genre.colorArgb),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = when {
+                        isLoading -> "Finding 30s preview..."
+                        previewTrack != null -> "${previewTrack.trackName} • ${previewTrack.artistName}"
+                        else -> "No preview found — open in streaming app"
+                    }
+                    Text(
+                        text = subtitle,
+                        color = Color(0xFFB4BCC9),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.5.dp,
+                        color = Color(genre.colorArgb),
+                    )
+                } else if (previewTrack != null) {
+                    IconButton(onClick = onTogglePlay) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                        )
+                    }
+                }
+
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = Color(0xFF8E96A4),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(
+                    onClick = onOpenSpotify,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Spotify", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenYouTubeMusic,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("YT Music", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun openExternalSearch(context: Context, appUri: String?, webUrl: String) {
+    if (appUri != null) {
+        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(appUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (appIntent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(appIntent)
+            return
+        }
+    }
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(webIntent)
+}
