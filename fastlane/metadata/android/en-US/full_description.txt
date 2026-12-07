@@ -1,0 +1,13 @@
+OpenNoise is an open-source (GPL-3.0) music genre discovery app inspired by Every Noise at Once.
+
+Features:
+* Interactive 2D Genre Map: Smooth 120fps pinch-to-zoom, fling inertia, and pan across 5,453 genres with zero label flicker.
+* Instant Search & Played History: Search any micro-genre or revisit recently explored genres from the compact history pill strip.
+* 30-Second Audio Previews: Streams 30s clips via public iTunes Search and Deezer APIs with album art and multi-track skip (no account or backend required).
+* Time Travel (Era Filter): Filter previews by decade (1970s through 2020s).
+* Offline Nearby Genres & Favorites: Discover sonically neighboring genres offline and save your favorites locally.
+* Music App Deep Links: Open any genre directly in Spotify, YouTube Music (including custom-package clients), Apple Music, SoundCloud, Deezer, Tidal, or Bandcamp.
+* Themes: Supports System, Dark (OLED), and Light modes.
+
+Data Attribution:
+Genre coordinates and colors are sourced from the open-source EveryNoise-Watch archive of Glenn McDonald's Every Noise at Once. OpenNoise is an independent community project.

@@ -1,0 +1,5 @@
+- Balanced continent-shaped genre map (flipped Y, HSL vibrancy boost)
+- 120fps zoomed-out dot-cloud bitmap with seamless cross-fade
+- Startup mode setting (Overview, Last Genre, Random) & tap-to-center on mini-player
+- Visible-only label hit-testing & larger genre tags
+- Fastlane metadata & Obtainium support

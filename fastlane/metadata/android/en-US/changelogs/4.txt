@@ -1,0 +1,6 @@
+- 120fps spatial bucket culling & world-space LOD (smooth fade-in, zero flicker)
+- Parabolic fly-over camera animation for Random, Search, and History jumps
+- Album artwork & multi-track skip controls in the mini-player
+- Time Travel decade filter & compact History pill strip
+- Light, Dark (OLED), and System theme modes
+- Support for Spotify, YT Music, Apple Music, SoundCloud, Deezer, Tidal, and Bandcamp
