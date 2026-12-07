@@ -148,6 +148,7 @@ fun OpenNoiseScreen(
                 onFlyFinished = viewModel::onFlyFinished,
                 onSelectGenre = { genre ->
                     focusManager.clearFocus()
+                    showHistory = false
                     viewModel.selectGenre(genre, centerCamera = false)
                 },
             )
@@ -187,6 +188,7 @@ fun OpenNoiseScreen(
             FloatingActionButton(
                 onClick = {
                     focusManager.clearFocus()
+                    showHistory = false
                     viewModel.jumpToRandomGenre()
                 },
                 containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
@@ -298,13 +300,11 @@ private fun TopSearchAndEraOverlay(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        val dropdownGenres = if (searchResults.isNotEmpty()) searchResults else if (showHistory) historyGenres else emptyList()
-        TopGenreDropdown(
-            genres = dropdownGenres,
-            emptyMessage = if (showHistory && historyGenres.isEmpty()) "No recently played genres yet" else null,
-            palette = palette,
-            onSelect = onSelectGenreFromTop,
-        )
+        if (searchResults.isNotEmpty()) {
+            TopGenreDropdown(genres = searchResults, palette = palette, onSelect = onSelectGenreFromTop)
+        } else if (showHistory) {
+            HistoryPillsStrip(genres = historyGenres, palette = palette, onSelect = onSelectGenreFromTop)
+        }
         EraSelectorStrip(showEraStrip, selectedEra, palette, onSelectEra)
     }
 }
@@ -312,23 +312,63 @@ private fun TopSearchAndEraOverlay(
 @Composable
 private fun TopGenreDropdown(
     genres: List<Genre>,
-    emptyMessage: String?,
     palette: ScreenPalette,
     onSelect: (Genre) -> Unit,
 ) {
-    AnimatedVisibility(visible = genres.isNotEmpty() || emptyMessage != null) {
+    AnimatedVisibility(visible = genres.isNotEmpty()) {
         Surface(shape = RoundedCornerShape(16.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp)) {
-            if (genres.isEmpty() && emptyMessage != null) {
-                Text(emptyMessage, color = palette.secondaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
-            } else {
-                LazyColumn {
-                    items(genres, key = { it.name }) { genre ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelect(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(genre.colorArgb)))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.bodyLarge)
-                        }
-                        HorizontalDivider(color = palette.dividerColor)
+            LazyColumn {
+                items(genres, key = { it.name }) { genre ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelect(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(genre.colorArgb)))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    HorizontalDivider(color = palette.dividerColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPillsStrip(
+    genres: List<Genre>,
+    palette: ScreenPalette,
+    onSelect: (Genre) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = palette.surfaceElevated,
+        border = BorderStroke(1.dp, palette.dividerColor),
+        tonalElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        if (genres.isEmpty()) {
+            Text(
+                text = "No recently played genres yet",
+                color = palette.secondaryText,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                items(genres, key = { it.name }) { genre ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(genre.colorArgb).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(genre.colorArgb).copy(alpha = 0.55f)),
+                        modifier = Modifier.clickable { onSelect(genre) },
+                    ) {
+                        Text(
+                            text = genre.name,
+                            color = Color(genre.colorArgb),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
