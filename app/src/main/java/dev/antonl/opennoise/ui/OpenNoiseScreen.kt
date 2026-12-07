@@ -90,6 +90,7 @@ import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
+import dev.antonl.opennoise.model.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL
@@ -107,7 +108,10 @@ private enum class NavTab {
  * Main screen combining the 120fps genre map, bottom navigation bar, mini-player, and overlays.
  */
 @Composable
-fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
+fun OpenNoiseScreen(
+    viewModel: OpenNoiseViewModel,
+    isDark: Boolean = true,
+) {
     val genres by viewModel.genres.collectAsState()
     val buckets by viewModel.buckets.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -128,19 +132,26 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
+    val navBg = if (isDark) Color(0xF50E1117) else Color(0xF5F4F6FA)
+    val surfaceElevated = if (isDark) Color(0xEB161A22) else Color(0xF2FFFFFF)
+    val sheetBg = if (isDark) Color(0xFF141821) else Color(0xFFFFFFFF)
+    val primaryText = if (isDark) Color.White else Color(0xFF12151C)
+    val secondaryText = if (isDark) Color(0xFF8E96A4) else Color(0xFF5A6270)
+    val dividerColor = if (isDark) Color(0xFF232834) else Color(0xFFE3E7EE)
+
     Scaffold(
-        containerColor = Color.Black,
+        containerColor = if (isDark) Color.Black else Color(0xFFFAFAFC),
         bottomBar = {
             NavigationBar(
-                containerColor = Color(0xF50E1117),
-                contentColor = Color.White,
+                containerColor = navBg,
+                contentColor = primaryText,
             ) {
                 val itemColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Color.White,
-                    selectedTextColor = Color.White,
-                    indicatorColor = Color(0xFF232A38),
-                    unselectedIconColor = Color(0xFF8E96A4),
-                    unselectedTextColor = Color(0xFF8E96A4),
+                    selectedIconColor = primaryText,
+                    selectedTextColor = primaryText,
+                    indicatorColor = if (isDark) Color(0xFF232A38) else Color(0xFFE2E7F0),
+                    unselectedIconColor = secondaryText,
+                    unselectedTextColor = secondaryText,
                 )
 
                 NavigationBarItem(
@@ -211,6 +222,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 buckets = buckets,
                 selectedGenre = selectedGenre,
                 cameraTarget = cameraTarget,
+                isDark = isDark,
                 showBackgroundDots = settings.showBackgroundDots,
                 largeLabels = settings.largeLabels,
                 onSelectGenre = { genre ->
@@ -231,7 +243,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     Column {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(0xEB161A22),
+                            color = surfaceElevated,
                             tonalElevation = 6.dp,
                         ) {
                             OutlinedTextField(
@@ -240,7 +252,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                 placeholder = {
                                     Text(
                                         text = "Search ${genres.size} genres...",
-                                        color = Color(0xFF8E96A4),
+                                        color = secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -249,7 +261,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                     Icon(
                                         imageVector = Icons.Rounded.Search,
                                         contentDescription = "Search",
-                                        tint = Color(0xFF9AA3B2),
+                                        tint = secondaryText,
                                     )
                                 },
                                 trailingIcon = {
@@ -266,14 +278,14 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = "Close search",
-                                            tint = Color(0xFF9AA3B2),
+                                            tint = secondaryText,
                                         )
                                     }
                                 },
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    focusedTextColor = primaryText,
+                                    unfocusedTextColor = primaryText,
                                     focusedBorderColor = Color.Transparent,
                                     unfocusedBorderColor = Color.Transparent,
                                 ),
@@ -284,7 +296,8 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                         AnimatedVisibility(visible = searchResults.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0xF2161A22),
+                                color = surfaceElevated,
+                                tonalElevation = 6.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 6.dp)
@@ -317,7 +330,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                                 style = MaterialTheme.typography.bodyLarge,
                                             )
                                         }
-                                        HorizontalDivider(color = Color(0xFF232834))
+                                        HorizontalDivider(color = dividerColor)
                                     }
                                 }
                             }
@@ -328,7 +341,8 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                 AnimatedVisibility(visible = activeTab == NavTab.ERA) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xEB161A22),
+                        color = surfaceElevated,
+                        tonalElevation = 6.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         LazyRow(
@@ -353,8 +367,8 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                     focusManager.clearFocus()
                     viewModel.jumpToRandomGenre()
                 },
-                containerColor = Color(0xFF1F2633),
-                contentColor = Color.White,
+                containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
+                contentColor = primaryText,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(
@@ -424,7 +438,13 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
         if (activeTab == NavTab.SETTINGS) {
             SettingsSheet(
                 settings = settings,
+                isDark = isDark,
+                sheetBg = sheetBg,
+                primaryText = primaryText,
+                secondaryText = secondaryText,
+                dividerColor = dividerColor,
                 onDismiss = { activeTab = NavTab.MAP },
+                onThemeModeChange = viewModel::updateThemeMode,
                 onAutoPlayChange = viewModel::updateAutoPlay,
                 onPreviewSourceChange = viewModel::updatePreviewSource,
                 onShowDotsChange = viewModel::updateShowBackgroundDots,
@@ -446,8 +466,8 @@ private fun FavoritesSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141821),
-        contentColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -504,7 +524,13 @@ private fun FavoritesSheet(
 @Composable
 private fun SettingsSheet(
     settings: AppSettings,
+    isDark: Boolean,
+    sheetBg: Color,
+    primaryText: Color,
+    secondaryText: Color,
+    dividerColor: Color,
     onDismiss: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onAutoPlayChange: (Boolean) -> Unit,
     onPreviewSourceChange: (PreviewSource) -> Unit,
     onShowDotsChange: (Boolean) -> Unit,
@@ -513,8 +539,8 @@ private fun SettingsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141821),
-        contentColor = Color.White,
+        containerColor = sheetBg,
+        contentColor = primaryText,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -530,10 +556,29 @@ private fun SettingsSheet(
                 fontWeight = FontWeight.SemiBold,
             )
 
+            Column {
+                Text(
+                    text = "Theme",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+            }
+
             SettingsToggleRow(
                 title = "Auto-play preview on tap",
                 subtitle = "Start playing 30s clips immediately when selecting a genre",
                 checked = settings.autoPlayOnTap,
+                secondaryText = secondaryText,
                 onCheckedChange = onAutoPlayChange,
             )
 
@@ -562,6 +607,7 @@ private fun SettingsSheet(
                 title = "Show background dots",
                 subtitle = "Display subtle dots for zoomed-out genres",
                 checked = settings.showBackgroundDots,
+                secondaryText = secondaryText,
                 onCheckedChange = onShowDotsChange,
             )
 
@@ -569,10 +615,11 @@ private fun SettingsSheet(
                 title = "Larger genre tags",
                 subtitle = "Easier-to-tap labels on the map",
                 checked = settings.largeLabels,
+                secondaryText = secondaryText,
                 onCheckedChange = onLargeLabelsChange,
             )
 
-            HorizontalDivider(color = Color(0xFF252B38))
+            HorizontalDivider(color = dividerColor)
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -583,7 +630,7 @@ private fun SettingsSheet(
                 Text(
                     text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF9AA3B2),
+                    color = secondaryText,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 OutlinedButton(onClick = onOpenGitHub) {
@@ -599,6 +646,7 @@ private fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    secondaryText: Color,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -617,7 +665,7 @@ private fun SettingsToggleRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF9AA3B2),
+                color = secondaryText,
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
@@ -645,10 +693,16 @@ private fun GenrePreviewCard(
 ) {
     val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
 
+    val cardBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+    val chipBg = MaterialTheme.colorScheme.surfaceVariant
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Color(0xF5181C26),
+        color = cardBg,
         tonalElevation = 8.dp,
+        shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -661,7 +715,7 @@ private fun GenrePreviewCard(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF232836)),
+                        .background(chipBg),
                 ) {
                     if (artwork != null) {
                         Image(
@@ -699,7 +753,7 @@ private fun GenrePreviewCard(
                     }
                     Text(
                         text = subtitle,
-                        color = Color(0xFFB4BCC9),
+                        color = onSurfaceSubtle,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -710,7 +764,7 @@ private fun GenrePreviewCard(
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Favorite",
-                        tint = if (isFavorite) Color(0xFFFF6B8B) else Color(0xFF8E96A4),
+                        tint = if (isFavorite) Color(0xFFFF6B8B) else onSurfaceSubtle,
                     )
                 }
 
@@ -718,7 +772,7 @@ private fun GenrePreviewCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
-                        tint = Color(0xFF8E96A4),
+                        tint = onSurfaceSubtle,
                     )
                 }
             }
@@ -733,7 +787,7 @@ private fun GenrePreviewCard(
                     Text(
                         text = if (isLoading) "Loading tracks..." else "Track ${trackIndex + 1} of $trackCount",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8E96A4),
+                        color = onSurfaceSubtle,
                     )
                     if (isLoading) {
                         CircularProgressIndicator(
@@ -751,14 +805,14 @@ private fun GenrePreviewCard(
                                 Icon(
                                     imageVector = Icons.Rounded.SkipPrevious,
                                     contentDescription = "Previous track",
-                                    tint = if (trackCount > 1) Color.White else Color(0xFF555B66),
+                                    tint = if (trackCount > 1) onSurface else onSurfaceSubtle.copy(alpha = 0.4f),
                                 )
                             }
                             IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
+                                    tint = onSurface,
                                 )
                             }
                             IconButton(
@@ -769,7 +823,7 @@ private fun GenrePreviewCard(
                                 Icon(
                                     imageVector = Icons.Rounded.SkipNext,
                                     contentDescription = "Next track",
-                                    tint = if (trackCount > 1) Color.White else Color(0xFF555B66),
+                                    tint = if (trackCount > 1) onSurface else onSurfaceSubtle.copy(alpha = 0.4f),
                                 )
                             }
                         }
@@ -786,8 +840,8 @@ private fun GenrePreviewCard(
                     items(nearbyGenres, key = { it.name }) { neighbor ->
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color(0xFF222836),
-                            border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.45f)),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.55f)),
                             modifier = Modifier.clickable { onSelectNearby(neighbor) },
                         ) {
                             Text(

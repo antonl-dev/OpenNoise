@@ -12,6 +12,7 @@ import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
+import dev.antonl.opennoise.model.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -231,6 +232,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateLargeLabels(enabled: Boolean) = updateSettings(_settings.value.copy(largeLabels = enabled))
 
+    fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
+
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
         prefs.edit()
@@ -239,6 +242,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
             .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
             .putString(KEY_ERA_FILTER, updated.eraFilter.name)
+            .putString(KEY_THEME_MODE, updated.themeMode.name)
             .apply()
     }
 
@@ -249,12 +253,16 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         val eraName = prefs.getString(KEY_ERA_FILTER, EraFilter.ALL.name)
         val era = runCatching { EraFilter.valueOf(eraName ?: "") }
             .getOrDefault(EraFilter.ALL)
+        val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+        val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }
+            .getOrDefault(ThemeMode.SYSTEM)
         return AppSettings(
             autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
             previewSource = source,
             showBackgroundDots = prefs.getBoolean(KEY_SHOW_DOTS, true),
             largeLabels = prefs.getBoolean(KEY_LARGE_LABELS, true),
             eraFilter = era,
+            themeMode = theme,
         )
     }
 
@@ -270,5 +278,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_SHOW_DOTS = "show_dots"
         const val KEY_LARGE_LABELS = "large_labels"
         const val KEY_ERA_FILTER = "era_filter"
+        const val KEY_THEME_MODE = "theme_mode"
     }
 }

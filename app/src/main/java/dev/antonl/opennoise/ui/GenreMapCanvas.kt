@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.model.Genre
 import kotlinx.coroutines.Job
@@ -53,6 +54,7 @@ fun GenreMapCanvas(
     buckets: Array<List<Genre>>,
     selectedGenre: Genre?,
     cameraTarget: Genre?,
+    isDark: Boolean = true,
     showBackgroundDots: Boolean = true,
     largeLabels: Boolean = true,
     onSelectGenre: (Genre) -> Unit,
@@ -110,7 +112,7 @@ fun GenreMapCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (isDark) Color.Black else Color(0xFFFAFAFC))
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
                 val decay = exponentialDecay<Float>(frictionMultiplier = 2.0f)
@@ -237,10 +239,16 @@ fun GenreMapCanvas(
                         ((curScale - genre.minScale + 0.12f) / 0.22f).coerceIn(0f, 1f)
                     }
 
+                    val displayColor = if (isDark) {
+                        genre.colorArgb
+                    } else {
+                        ColorUtils.blendARGB(genre.colorArgb, android.graphics.Color.BLACK, 0.22f)
+                    }
+
                     if (showBackgroundDots) {
                         val dotAlpha = ((1f - labelAlpha) * 110f).toInt().coerceIn(0, 110)
                         if (dotAlpha > 4) {
-                            dotPaint.color = genre.colorArgb
+                            dotPaint.color = displayColor
                             dotPaint.alpha = dotAlpha
                             native.drawCircle(sx, sy, dotRadius, dotPaint)
                         }
@@ -251,14 +259,16 @@ fun GenreMapCanvas(
                             val textWidth = textPaint.measureText(genre.name)
                             val padX = 28f
                             val padY = 18f
+                            val pillBg = if (isDark) Color.Black.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.92f)
+                            val pillBorder = if (isDark) Color.White.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.82f)
                             drawRoundRect(
-                                color = Color.Black.copy(alpha = 0.80f),
+                                color = pillBg,
                                 topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY),
                                 size = Size(textWidth + padX * 2f, textSize + padY * 2f),
                                 cornerRadius = CornerRadius(50f, 50f),
                             )
                             drawRoundRect(
-                                color = Color.White.copy(alpha = 0.88f),
+                                color = pillBorder,
                                 topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY),
                                 size = Size(textWidth + padX * 2f, textSize + padY * 2f),
                                 cornerRadius = CornerRadius(50f, 50f),
@@ -266,7 +276,8 @@ fun GenreMapCanvas(
                             )
                         }
 
-                        textPaint.color = if (isSelected) android.graphics.Color.WHITE else genre.colorArgb
+                        val selectedTextColor = if (isDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+                        textPaint.color = if (isSelected) selectedTextColor else displayColor
                         textPaint.alpha = (labelAlpha * 255f).toInt().coerceIn(0, 255)
                         native.drawText(genre.name, sx, sy + textBaselineOffset, textPaint)
                     }

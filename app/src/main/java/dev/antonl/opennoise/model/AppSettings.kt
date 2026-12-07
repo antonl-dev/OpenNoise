@@ -24,6 +24,15 @@ enum class EraFilter(val label: String, val startYear: Int?, val endYear: Int?) 
 }
 
 /**
+ * App color theme preference.
+ */
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    DARK("Dark"),
+    LIGHT("Light"),
+}
+
+/**
  * User-configurable app preferences persisted locally.
  */
 data class AppSettings(
@@ -32,4 +41,5 @@ data class AppSettings(
     val showBackgroundDots: Boolean = true,
     val largeLabels: Boolean = true,
     val eraFilter: EraFilter = EraFilter.ALL,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
