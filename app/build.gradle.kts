@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.antonl.opennoise"
+    namespace = "io.github.antonldev.opennoise"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.antonl.opennoise"
+        applicationId = "io.github.antonldev.opennoise"
         minSdk = 24
         targetSdk = 36
         versionCode = 4

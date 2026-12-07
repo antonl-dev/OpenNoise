@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import android.content.Context
 import android.content.Intent
@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import dev.antonl.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.MusicClient
 
 @Composable
 fun rememberAppIcon(packageName: String): ImageBitmap? {

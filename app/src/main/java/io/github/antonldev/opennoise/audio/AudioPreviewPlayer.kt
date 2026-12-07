@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.audio
+package io.github.antonldev.opennoise.audio
 
 import android.content.Context
 import androidx.media3.common.MediaItem

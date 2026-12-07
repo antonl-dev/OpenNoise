@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.antonl.opennoise.model.Genre
+import io.github.antonldev.opennoise.model.Genre
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

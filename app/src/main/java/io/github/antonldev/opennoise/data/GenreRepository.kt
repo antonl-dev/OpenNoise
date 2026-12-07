@@ -1,8 +1,8 @@
-package dev.antonl.opennoise.data
+package io.github.antonldev.opennoise.data
 
 import android.content.Context
 import android.graphics.Color
-import dev.antonl.opennoise.model.Genre
+import io.github.antonldev.opennoise.model.Genre
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader

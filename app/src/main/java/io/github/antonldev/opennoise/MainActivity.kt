@@ -1,4 +1,4 @@
-package dev.antonl.opennoise
+package io.github.antonldev.opennoise
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,9 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.antonl.opennoise.model.ThemeMode
-import dev.antonl.opennoise.ui.OpenNoiseScreen
-import dev.antonl.opennoise.ui.OpenNoiseViewModel
+import io.github.antonldev.opennoise.model.ThemeMode
+import io.github.antonldev.opennoise.ui.OpenNoiseScreen
+import io.github.antonldev.opennoise.ui.OpenNoiseViewModel
 
 /**
  * Entry point for OpenNoise.

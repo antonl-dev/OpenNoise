@@ -1,8 +1,8 @@
-package dev.antonl.opennoise.data
+package io.github.antonldev.opennoise.data
 
-import dev.antonl.opennoise.model.EraFilter
-import dev.antonl.opennoise.model.PreviewSource
-import dev.antonl.opennoise.model.PreviewTrack
+import io.github.antonldev.opennoise.model.EraFilter
+import io.github.antonldev.opennoise.model.PreviewSource
+import io.github.antonldev.opennoise.model.PreviewTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject

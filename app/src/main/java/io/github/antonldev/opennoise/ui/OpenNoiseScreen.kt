@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -59,9 +59,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.antonl.opennoise.model.EraFilter
-import dev.antonl.opennoise.model.Genre
-import dev.antonl.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.EraFilter
+import io.github.antonldev.opennoise.model.Genre
+import io.github.antonldev.opennoise.model.MusicClient
 
 private enum class NavTab {
     MAP,
@@ -323,7 +323,7 @@ private fun OpenNoiseSheets(
     activeTab: NavTab,
     genres: List<Genre>,
     favoriteNames: Set<String>,
-    settings: dev.antonl.opennoise.model.AppSettings,
+    settings: io.github.antonldev.opennoise.model.AppSettings,
     visibleClients: List<MusicClient>,
     palette: ScreenPalette,
     viewModel: OpenNoiseViewModel,

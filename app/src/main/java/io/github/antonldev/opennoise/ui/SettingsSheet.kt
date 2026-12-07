@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.antonl.opennoise.model.AppSettings
-import dev.antonl.opennoise.model.MusicClient
-import dev.antonl.opennoise.model.PreviewSource
-import dev.antonl.opennoise.model.ThemeMode
+import io.github.antonldev.opennoise.model.AppSettings
+import io.github.antonldev.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.PreviewSource
+import io.github.antonldev.opennoise.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

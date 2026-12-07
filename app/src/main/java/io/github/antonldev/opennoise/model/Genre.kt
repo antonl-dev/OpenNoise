@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.model
+package io.github.antonldev.opennoise.model
 
 /**
  * Represents a single music genre node on the 2D scatter-plot map.

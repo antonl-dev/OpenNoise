@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.model
+package io.github.antonldev.opennoise.model
 
 import android.net.Uri
 

@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
@@ -54,9 +54,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.antonl.opennoise.model.Genre
-import dev.antonl.opennoise.model.MusicClient
-import dev.antonl.opennoise.model.PreviewTrack
+import io.github.antonldev.opennoise.model.Genre
+import io.github.antonldev.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.PreviewTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL

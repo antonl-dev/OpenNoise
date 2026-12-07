@@ -1,4 +1,4 @@
-package dev.antonl.opennoise.ui
+package io.github.antonldev.opennoise.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -40,8 +40,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
-import dev.antonl.opennoise.data.GenreRepository
-import dev.antonl.opennoise.model.Genre
+import io.github.antonldev.opennoise.data.GenreRepository
+import io.github.antonldev.opennoise.model.Genre
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
