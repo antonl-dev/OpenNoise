@@ -235,14 +235,12 @@ fun GenreMapCanvas(
                         ((curScale - genre.minScale + 0.12f) / 0.22f).coerceIn(0f, 1f)
                     }
 
-                    dotPaint.color = if (isSelected) android.graphics.Color.WHITE else genre.colorArgb
-                    dotPaint.alpha = if (isSelected) 255 else (80 + (labelAlpha * 150f).toInt()).coerceIn(80, 230)
-                    native.drawCircle(
-                        sx,
-                        sy,
-                        if (isSelected) dotRadius * 1.4f else dotRadius,
-                        dotPaint,
-                    )
+                    val dotAlpha = ((1f - labelAlpha) * 110f).toInt().coerceIn(0, 110)
+                    if (dotAlpha > 4) {
+                        dotPaint.color = genre.colorArgb
+                        dotPaint.alpha = dotAlpha
+                        native.drawCircle(sx, sy, dotRadius, dotPaint)
+                    }
 
                     if (labelAlpha > 0.04f) {
                         if (isSelected) {
