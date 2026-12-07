@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Search
@@ -103,11 +104,13 @@ fun OpenNoiseScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val favoriteNames by viewModel.favoriteNames.collectAsState()
+    val historyGenres by viewModel.historyGenres.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
+    var showHistory by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val palette = remember(isDark) { buildPalette(isDark) }
@@ -153,16 +156,26 @@ fun OpenNoiseScreen(
                 genreCount = genres.size,
                 searchQuery = searchQuery,
                 searchResults = searchResults,
+                historyGenres = historyGenres,
+                showHistory = showHistory && searchQuery.isEmpty(),
                 showEraStrip = activeTab == NavTab.ERA,
                 selectedEra = settings.eraFilter,
                 palette = palette,
-                onQueryChange = viewModel::updateSearchQuery,
+                onQueryChange = { query ->
+                    if (query.isNotEmpty()) showHistory = false
+                    viewModel.updateSearchQuery(query)
+                },
                 onClearQuery = {
                     viewModel.updateSearchQuery("")
                     focusManager.clearFocus()
                 },
-                onSelectSearchResult = { genre ->
+                onToggleHistory = {
                     focusManager.clearFocus()
+                    showHistory = !showHistory
+                },
+                onSelectGenreFromTop = { genre ->
+                    focusManager.clearFocus()
+                    showHistory = false
                     viewModel.updateSearchQuery("")
                     activeTab = NavTab.MAP
                     viewModel.selectGenre(genre, centerCamera = true)
@@ -247,12 +260,15 @@ private fun TopSearchAndEraOverlay(
     genreCount: Int,
     searchQuery: String,
     searchResults: List<Genre>,
+    historyGenres: List<Genre>,
+    showHistory: Boolean,
     showEraStrip: Boolean,
     selectedEra: EraFilter,
     palette: ScreenPalette,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
-    onSelectSearchResult: (Genre) -> Unit,
+    onToggleHistory: () -> Unit,
+    onSelectGenreFromTop: (Genre) -> Unit,
     onSelectEra: (EraFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -264,8 +280,17 @@ private fun TopSearchAndEraOverlay(
                 placeholder = { Text("Search $genreCount genres...", color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, "Search", tint = palette.secondaryText) },
                 trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = onClearQuery) { Icon(Icons.Rounded.Close, "Clear search", tint = palette.secondaryText) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = onClearQuery) { Icon(Icons.Rounded.Close, "Clear search", tint = palette.secondaryText) }
+                        }
+                        IconButton(onClick = onToggleHistory) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = "History",
+                                tint = if (showHistory) palette.primaryText else palette.secondaryText,
+                            )
+                        }
                     }
                 },
                 singleLine = true,
@@ -273,27 +298,38 @@ private fun TopSearchAndEraOverlay(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        SearchResultsDropdown(searchResults, palette, onSelectSearchResult)
+        val dropdownGenres = if (searchResults.isNotEmpty()) searchResults else if (showHistory) historyGenres else emptyList()
+        TopGenreDropdown(
+            genres = dropdownGenres,
+            emptyMessage = if (showHistory && historyGenres.isEmpty()) "No recently played genres yet" else null,
+            palette = palette,
+            onSelect = onSelectGenreFromTop,
+        )
         EraSelectorStrip(showEraStrip, selectedEra, palette, onSelectEra)
     }
 }
 
 @Composable
-private fun SearchResultsDropdown(
-    searchResults: List<Genre>,
+private fun TopGenreDropdown(
+    genres: List<Genre>,
+    emptyMessage: String?,
     palette: ScreenPalette,
-    onSelectSearchResult: (Genre) -> Unit,
+    onSelect: (Genre) -> Unit,
 ) {
-    AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+    AnimatedVisibility(visible = genres.isNotEmpty() || emptyMessage != null) {
         Surface(shape = RoundedCornerShape(16.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp)) {
-            LazyColumn {
-                items(searchResults, key = { it.name }) { genre ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelectSearchResult(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(genre.colorArgb)))
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.bodyLarge)
+            if (genres.isEmpty() && emptyMessage != null) {
+                Text(emptyMessage, color = palette.secondaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+            } else {
+                LazyColumn {
+                    items(genres, key = { it.name }) { genre ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelect(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(genre.colorArgb)))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.bodyLarge)
+                        }
+                        HorizontalDivider(color = palette.dividerColor)
                     }
-                    HorizontalDivider(color = palette.dividerColor)
                 }
             }
         }

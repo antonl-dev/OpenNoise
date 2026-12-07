@@ -54,6 +54,16 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     )
     val favoriteNames: StateFlow<Set<String>> = _favoriteNames.asStateFlow()
 
+    private val _historyNames = MutableStateFlow(loadHistoryNames())
+    val historyGenres: StateFlow<List<Genre>> = combine(_genres, _historyNames) { all, names ->
+        if (all.isEmpty() || names.isEmpty()) {
+            emptyList()
+        } else {
+            val byName = all.associateBy { it.name }
+            names.mapNotNull { byName[it] }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
@@ -136,6 +146,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectGenre(genre: Genre, centerCamera: Boolean = false) {
         _showFavorites.value = false
+        recordHistory(genre.name)
         flyDeferred?.complete(Unit)
         val waitForFly = if (centerCamera) CompletableDeferred<Unit>().also { flyDeferred = it } else null
 
@@ -301,6 +312,17 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    private fun recordHistory(genreName: String) {
+        val updated = listOf(genreName) + _historyNames.value.filter { it != genreName }.take(MAX_HISTORY - 1)
+        _historyNames.value = updated
+        prefs.edit().putString(KEY_HISTORY, updated.joinToString("\n")).apply()
+    }
+
+    private fun loadHistoryNames(): List<String> {
+        val raw = prefs.getString(KEY_HISTORY, "") ?: ""
+        return if (raw.isBlank()) emptyList() else raw.split('\n').filter { it.isNotBlank() }
+    }
+
     override fun onCleared() {
         audioPlayer.release()
         super.onCleared()
@@ -308,6 +330,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val KEY_FAVORITES = "favorite_genres"
+        const val KEY_HISTORY = "genre_history"
+        const val MAX_HISTORY = 30
         const val KEY_AUTO_PLAY = "auto_play"
         const val KEY_PREVIEW_SOURCE = "preview_source"
         const val KEY_SHOW_DOTS = "show_dots"
