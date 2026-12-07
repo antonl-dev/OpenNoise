@@ -8,6 +8,8 @@ data class Genre(
     val x: Float,
     val y: Float,
     val colorArgb: Int,
+    val darkColorArgb: Int = colorArgb,
+    val lightColorArgb: Int = colorArgb,
     val minScale: Float = 0f,
 )
 

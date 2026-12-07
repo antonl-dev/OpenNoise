@@ -2,6 +2,7 @@ package io.github.antonldev.opennoise.data
 
 import android.content.Context
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import io.github.antonldev.opennoise.model.Genre
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,14 +59,17 @@ class GenreRepository(private val context: Context) {
             Genre(
                 name = item.name,
                 x = ((item.x - minX) / spanX) * WORLD_WIDTH,
-                y = ((item.y - minY) / spanY) * WORLD_HEIGHT,
+                y = WORLD_HEIGHT - ((item.y - minY) / spanY) * WORLD_HEIGHT,
                 colorArgb = item.colorArgb,
+                darkColorArgb = boostDarkColor(item.colorArgb),
+                lightColorArgb = ColorUtils.blendARGB(item.colorArgb, Color.BLACK, 0.22f),
             )
         }
 
         val withLod = assignWorldSpaceLod(positioned)
         val buckets = buildSpatialBuckets(withLod)
-        GenreMapData(genres = withLod, buckets = buckets)
+        val lowZoomGenres = withLod.filter { it.minScale <= 0.55f }
+        GenreMapData(genres = withLod, buckets = buckets, lowZoomGenres = lowZoomGenres)
     }
 
     /**
@@ -148,6 +152,14 @@ class GenreRepository(private val context: Context) {
         }
     }
 
+    private fun boostDarkColor(colorArgb: Int): Int {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(colorArgb, hsl)
+        hsl[1] = (hsl[1] * 1.25f).coerceIn(0f, 1f)
+        hsl[2] = hsl[2].coerceIn(0.54f, 0.72f)
+        return ColorUtils.HSLToColor(hsl)
+    }
+
     private fun buildSpatialBuckets(genres: List<Genre>): Array<List<Genre>> {
         val buckets = Array(BUCKET_COLS * BUCKET_ROWS) { mutableListOf<Genre>() }
         for (genre in genres) {
@@ -166,10 +178,10 @@ class GenreRepository(private val context: Context) {
     )
 
     companion object {
-        const val WORLD_WIDTH = 7000f
-        const val WORLD_HEIGHT = 28000f
-        const val BUCKET_COLS = 14
-        const val BUCKET_ROWS = 56
+        const val WORLD_WIDTH = 14000f
+        const val WORLD_HEIGHT = 16000f
+        const val BUCKET_COLS = 28
+        const val BUCKET_ROWS = 32
         const val BUCKET_WIDTH = WORLD_WIDTH / BUCKET_COLS
         const val BUCKET_HEIGHT = WORLD_HEIGHT / BUCKET_ROWS
     }
@@ -178,4 +190,5 @@ class GenreRepository(private val context: Context) {
 data class GenreMapData(
     val genres: List<Genre>,
     val buckets: Array<List<Genre>>,
+    val lowZoomGenres: List<Genre>,
 )
