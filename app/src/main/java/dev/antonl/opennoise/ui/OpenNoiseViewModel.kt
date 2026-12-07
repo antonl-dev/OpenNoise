@@ -10,6 +10,7 @@ import dev.antonl.opennoise.data.PreviewRepository
 import dev.antonl.opennoise.model.AppSettings
 import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
+import dev.antonl.opennoise.model.MusicClient
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 import dev.antonl.opennoise.model.ThemeMode
@@ -234,16 +235,31 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
 
+    fun toggleMusicClient(client: MusicClient, currentlyVisible: List<MusicClient>) {
+        val base = (_settings.value.customClients ?: currentlyVisible.toSet()).toMutableSet()
+        if (!base.add(client) && base.size > 1) {
+            base.remove(client)
+        }
+        updateSettings(_settings.value.copy(customClients = base))
+    }
+
+    fun resetMusicClientsToAuto() = updateSettings(_settings.value.copy(customClients = null))
+
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
-        prefs.edit()
+        val editor = prefs.edit()
             .putBoolean(KEY_AUTO_PLAY, updated.autoPlayOnTap)
             .putString(KEY_PREVIEW_SOURCE, updated.previewSource.name)
             .putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
             .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
             .putString(KEY_ERA_FILTER, updated.eraFilter.name)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
-            .apply()
+        if (updated.customClients == null) {
+            editor.remove(KEY_CUSTOM_CLIENTS)
+        } else {
+            editor.putStringSet(KEY_CUSTOM_CLIENTS, updated.customClients.map { it.name }.toSet())
+        }
+        editor.apply()
     }
 
     private fun loadSettings(): AppSettings {
@@ -256,6 +272,10 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }
             .getOrDefault(ThemeMode.SYSTEM)
+        val savedClients = prefs.getStringSet(KEY_CUSTOM_CLIENTS, null)
+            ?.mapNotNull { name -> runCatching { MusicClient.valueOf(name) }.getOrNull() }
+            ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
         return AppSettings(
             autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
             previewSource = source,
@@ -263,6 +283,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             largeLabels = prefs.getBoolean(KEY_LARGE_LABELS, true),
             eraFilter = era,
             themeMode = theme,
+            customClients = savedClients,
         )
     }
 
@@ -279,5 +300,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_LARGE_LABELS = "large_labels"
         const val KEY_ERA_FILTER = "era_filter"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_CUSTOM_CLIENTS = "custom_clients"
     }
 }

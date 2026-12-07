@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -88,6 +90,7 @@ import androidx.core.graphics.drawable.toBitmap
 import dev.antonl.opennoise.model.AppSettings
 import dev.antonl.opennoise.model.EraFilter
 import dev.antonl.opennoise.model.Genre
+import dev.antonl.opennoise.model.MusicClient
 import dev.antonl.opennoise.model.PreviewSource
 import dev.antonl.opennoise.model.PreviewTrack
 import dev.antonl.opennoise.model.ThemeMode
@@ -130,6 +133,21 @@ fun OpenNoiseScreen(
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+
+    val installedPackages = remember(context) {
+        MusicClient.entries
+            .filter { isPackageInstalled(context, it.packageName) }
+            .map { it.packageName }
+            .toSet()
+    }
+    val visibleClients = remember(settings.customClients, installedPackages) {
+        val custom = settings.customClients
+        if (custom != null) {
+            MusicClient.entries.filter { it in custom }
+        } else {
+            MusicClient.entries.filter { it.defaultVisible || it.packageName in installedPackages }
+        }
+    }
 
     val navBg = if (isDark) Color(0xF50E1117) else Color(0xF5F4F6FA)
     val surfaceElevated = if (isDark) Color(0xEB161A22) else Color(0xF2FFFFFF)
@@ -395,19 +413,9 @@ fun OpenNoiseScreen(
                         onPreviousTrack = viewModel::previousTrack,
                         onNextTrack = viewModel::nextTrack,
                         onClose = viewModel::clearSelection,
-                        onOpenSpotify = {
-                            openExternalSearch(
-                                context,
-                                "spotify:search:${genre.name}",
-                                "https://open.spotify.com/search/${Uri.encode(genre.name)}",
-                            )
-                        },
-                        onOpenYouTubeMusic = {
-                            openExternalSearch(
-                                context,
-                                null,
-                                "https://music.youtube.com/search?q=${Uri.encode(genre.name)}",
-                            )
+                        visibleClients = visibleClients,
+                        onOpenClient = { client ->
+                            openMusicClient(context, client, genre.name)
                         },
                     )
                 }
@@ -439,6 +447,9 @@ fun OpenNoiseScreen(
                 onPreviewSourceChange = viewModel::updatePreviewSource,
                 onShowDotsChange = viewModel::updateShowBackgroundDots,
                 onLargeLabelsChange = viewModel::updateLargeLabels,
+                visibleClients = visibleClients,
+                onToggleClient = { client -> viewModel.toggleMusicClient(client, visibleClients) },
+                onResetClientsAuto = viewModel::resetMusicClientsToAuto,
                 onOpenGitHub = {
                     openExternalSearch(context, null, "https://github.com/antonl-dev/OpenNoise")
                 },
@@ -525,6 +536,9 @@ private fun SettingsSheet(
     onPreviewSourceChange: (PreviewSource) -> Unit,
     onShowDotsChange: (Boolean) -> Unit,
     onLargeLabelsChange: (Boolean) -> Unit,
+    visibleClients: List<MusicClient>,
+    onToggleClient: (MusicClient) -> Unit,
+    onResetClientsAuto: () -> Unit,
     onOpenGitHub: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -536,6 +550,7 @@ private fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .padding(bottom = 16.dp),
@@ -609,6 +624,32 @@ private fun SettingsSheet(
                 onCheckedChange = onLargeLabelsChange,
             )
 
+            Column {
+                Text(
+                    text = "Music app buttons",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = settings.customClients == null,
+                        onClick = onResetClientsAuto,
+                        label = { Text("Auto (Installed)") },
+                    )
+                    MusicClient.entries.forEach { client ->
+                        FilterChip(
+                            selected = client in visibleClients && settings.customClients != null,
+                            onClick = { onToggleClient(client) },
+                            label = { Text(client.label) },
+                        )
+                    }
+                }
+            }
+
             HorizontalDivider(color = dividerColor)
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -678,8 +719,8 @@ private fun GenrePreviewCard(
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onClose: () -> Unit,
-    onOpenSpotify: () -> Unit,
-    onOpenYouTubeMusic: () -> Unit,
+    visibleClients: List<MusicClient>,
+    onOpenClient: (MusicClient) -> Unit,
 ) {
     val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
 
@@ -847,28 +888,36 @@ private fun GenrePreviewCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val spotifyIcon = rememberAppIcon("com.spotify.music")
-            val ytMusicIcon = rememberAppIcon("com.google.android.apps.youtube.music")
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                OutlinedButton(
-                    onClick = onOpenSpotify,
-                    modifier = Modifier.weight(1f),
+            if (visibleClients.size <= 2) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    AppButtonIcon(icon = spotifyIcon)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Spotify", maxLines = 1)
+                    visibleClients.forEach { client ->
+                        val icon = rememberAppIcon(client.packageName)
+                        OutlinedButton(
+                            onClick = { onOpenClient(client) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            AppButtonIcon(icon = icon)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(client.label, maxLines = 1)
+                        }
+                    }
                 }
-                OutlinedButton(
-                    onClick = onOpenYouTubeMusic,
-                    modifier = Modifier.weight(1f),
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    AppButtonIcon(icon = ytMusicIcon)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("YT Music", maxLines = 1)
+                    items(visibleClients, key = { it.name }) { client ->
+                        val icon = rememberAppIcon(client.packageName)
+                        OutlinedButton(onClick = { onOpenClient(client) }) {
+                            AppButtonIcon(icon = icon)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(client.label, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
@@ -930,6 +979,37 @@ private fun AppButtonIcon(icon: ImageBitmap?) {
             modifier = Modifier.size(16.dp),
         )
     }
+}
+
+private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+    return runCatching {
+        context.packageManager.getPackageInfo(packageName, 0)
+    }.isSuccess
+}
+
+private fun openMusicClient(context: Context, client: MusicClient, query: String) {
+    val appUri = client.appUri(query)
+    if (appUri != null) {
+        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(appUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (appIntent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(appIntent)
+            return
+        }
+    }
+    val webUrl = client.webUrl(query)
+    if (isPackageInstalled(context, client.packageName)) {
+        val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+            setPackage(client.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (targeted.resolveActivity(context.packageManager) != null) {
+            context.startActivity(targeted)
+            return
+        }
+    }
+    openExternalSearch(context, null, webUrl)
 }
 
 private fun openExternalSearch(context: Context, appUri: String?, webUrl: String) {

@@ -1,5 +1,42 @@
 package dev.antonl.opennoise.model
 
+import android.net.Uri
+
+/**
+ * Supported external music streaming apps for deep-linking.
+ */
+enum class MusicClient(
+    val label: String,
+    val packageName: String,
+    val defaultVisible: Boolean = false,
+) {
+    SPOTIFY("Spotify", "com.spotify.music", defaultVisible = true),
+    YT_MUSIC("YT Music", "com.google.android.apps.youtube.music", defaultVisible = true),
+    APPLE_MUSIC("Apple Music", "com.apple.android.music"),
+    SOUNDCLOUD("SoundCloud", "com.soundcloud.android"),
+    DEEZER("Deezer", "deezer.android.app"),
+    TIDAL("Tidal", "com.aspiro.tidal"),
+    BANDCAMP("Bandcamp", "com.bandcamp.android");
+
+    fun appUri(query: String): String? = when (this) {
+        SPOTIFY -> "spotify:search:$query"
+        else -> null
+    }
+
+    fun webUrl(query: String): String {
+        val encoded = Uri.encode(query)
+        return when (this) {
+            SPOTIFY -> "https://open.spotify.com/search/$encoded"
+            YT_MUSIC -> "https://music.youtube.com/search?q=$encoded"
+            APPLE_MUSIC -> "https://music.apple.com/search?term=$encoded"
+            SOUNDCLOUD -> "https://soundcloud.com/search?q=$encoded"
+            DEEZER -> "https://www.deezer.com/search/$encoded"
+            TIDAL -> "https://listen.tidal.com/search?q=$encoded"
+            BANDCAMP -> "https://bandcamp.com/search?q=$encoded"
+        }
+    }
+}
+
 /**
  * Available public APIs for 30-second audio previews.
  */
@@ -42,4 +79,5 @@ data class AppSettings(
     val largeLabels: Boolean = true,
     val eraFilter: EraFilter = EraFilter.ALL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val customClients: Set<MusicClient>? = null,
 )
