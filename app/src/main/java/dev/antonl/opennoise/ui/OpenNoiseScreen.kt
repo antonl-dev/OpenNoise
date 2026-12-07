@@ -613,7 +613,7 @@ private fun SettingsSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "OpenNoise v0.2.0 • GPL-3.0",
+                    text = "OpenNoise v0.3.0 • GPL-3.0",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                 )
