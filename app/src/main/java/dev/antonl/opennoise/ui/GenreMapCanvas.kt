@@ -3,6 +3,7 @@ package dev.antonl.opennoise.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -72,7 +73,7 @@ fun GenreMapCanvas(
 
     val animX = remember { Animatable(0f) }
     val animY = remember { Animatable(0f) }
-    val animScale = remember { Animatable(0.95f) }
+    val flyProgress = remember { Animatable(0f) }
     var flingJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(cameraTarget, canvasSize) {
@@ -80,18 +81,41 @@ fun GenreMapCanvas(
         if (canvasSize.width == 0 || canvasSize.height == 0) return@LaunchedEffect
 
         flingJob?.cancel()
-        val targetScale = scale.coerceIn(1.1f, 2.0f)
-        val endOffsetX = canvasSize.width / 2f - target.x * targetScale
-        val endOffsetY = canvasSize.height / 2f - target.y * targetScale
 
-        animX.snapTo(offsetX)
-        animY.snapTo(offsetY)
-        animScale.snapTo(scale)
+        val halfW = canvasSize.width / 2f
+        val halfH = canvasSize.height / 2f
+        val startScale = scale
+        val startWorldX = (halfW - offsetX) / startScale
+        val startWorldY = (halfH - offsetY) / startScale
 
+        val endScale = startScale.coerceIn(1.1f, 1.85f)
+        val endWorldX = target.x
+        val endWorldY = target.y
+
+        val dist = hypot(endWorldX - startWorldX, endWorldY - startWorldY)
+        // Dip scale mid-flight based on distance so far jumps lift up, race across, then land gently.
+        val dipFactor = (dist / 6000f).coerceIn(0f, 1f)
+        val midScale = (minOf(startScale, endScale) * (1f - 0.58f * dipFactor)).coerceAtLeast(0.24f)
+        val durationMs = (650 + (dist / 25f).toInt()).coerceIn(650, 1250)
+        val flyEasing = CubicBezierEasing(0.45f, 0.0f, 0.12f, 1.0f)
+
+        flyProgress.snapTo(0f)
         flingJob = launch {
-            launch { animScale.animateTo(targetScale, tween(420)) { scale = value } }
-            launch { animX.animateTo(endOffsetX, tween(420)) { offsetX = value } }
-            launch { animY.animateTo(endOffsetY, tween(420)) { offsetY = value } }
+            flyProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = durationMs, easing = flyEasing),
+            ) {
+                val t = value
+                val curWorldX = startWorldX + (endWorldX - startWorldX) * t
+                val curWorldY = startWorldY + (endWorldY - startWorldY) * t
+                // Quadratic Bezier for scale: startScale -> midScale -> endScale
+                val inv = 1f - t
+                val curScale = inv * inv * startScale + 2f * inv * t * midScale + t * t * endScale
+
+                scale = curScale
+                offsetX = halfW - curWorldX * curScale
+                offsetY = halfH - curWorldY * curScale
+            }
         }
     }
 
