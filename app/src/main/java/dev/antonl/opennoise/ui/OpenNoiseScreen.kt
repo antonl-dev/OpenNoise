@@ -101,7 +101,6 @@ private enum class NavTab {
     ERA,
     FAVORITES,
     SETTINGS,
-    SEARCH,
 }
 
 /**
@@ -200,15 +199,6 @@ fun OpenNoiseScreen(
                     label = { Text("Settings") },
                     colors = itemColors,
                 )
-                NavigationBarItem(
-                    selected = activeTab == NavTab.SEARCH,
-                    onClick = {
-                        activeTab = if (activeTab == NavTab.SEARCH) NavTab.MAP else NavTab.SEARCH
-                    },
-                    icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                    label = { Text("Search") },
-                    colors = itemColors,
-                )
             }
         },
     ) { innerPadding ->
@@ -231,108 +221,105 @@ fun OpenNoiseScreen(
                 },
             )
 
-            // Top Contextual Bar (only visible when Search or Era tab is active)
+            // Top Dedicated Pill Search Bar + Contextual Era Strip
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .align(Alignment.TopCenter),
             ) {
-                AnimatedVisibility(visible = activeTab == NavTab.SEARCH) {
-                    Column {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = surfaceElevated,
-                            tonalElevation = 6.dp,
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = viewModel::updateSearchQuery,
-                                placeholder = {
-                                    Text(
-                                        text = "Search ${genres.size} genres...",
-                                        color = secondaryText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                leadingIcon = {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = surfaceElevated,
+                    border = BorderStroke(1.dp, dividerColor),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 6.dp,
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = viewModel::updateSearchQuery,
+                        placeholder = {
+                            Text(
+                                text = "Search ${genres.size} genres...",
+                                color = secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = secondaryText,
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        viewModel.updateSearchQuery("")
+                                        focusManager.clearFocus()
+                                    },
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search",
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear search",
                                         tint = secondaryText,
                                     )
-                                },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            if (searchQuery.isNotEmpty()) {
-                                                viewModel.updateSearchQuery("")
-                                            } else {
-                                                focusManager.clearFocus()
-                                                activeTab = NavTab.MAP
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Close search",
-                                            tint = secondaryText,
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = primaryText,
-                                    unfocusedTextColor = primaryText,
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        AnimatedVisibility(visible = searchResults.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = surfaceElevated,
-                                tonalElevation = 6.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp)
-                                    .heightIn(max = 260.dp),
-                            ) {
-                                LazyColumn {
-                                    items(searchResults, key = { it.name }) { genre ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    focusManager.clearFocus()
-                                                    viewModel.updateSearchQuery("")
-                                                    activeTab = NavTab.MAP
-                                                    viewModel.selectGenre(genre, centerCamera = true)
-                                                }
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(genre.colorArgb)),
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Text(
-                                                text = genre.name,
-                                                color = Color(genre.colorArgb),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                            )
-                                        }
-                                        HorizontalDivider(color = dividerColor)
-                                    }
                                 }
+                            }
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = primaryText,
+                            unfocusedTextColor = primaryText,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                AnimatedVisibility(visible = searchResults.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = surfaceElevated,
+                        border = BorderStroke(1.dp, dividerColor),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .heightIn(max = 260.dp),
+                    ) {
+                        LazyColumn {
+                            items(searchResults, key = { it.name }) { genre ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            viewModel.updateSearchQuery("")
+                                            activeTab = NavTab.MAP
+                                            viewModel.selectGenre(genre, centerCamera = true)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(genre.colorArgb)),
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = genre.name,
+                                        color = Color(genre.colorArgb),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                                HorizontalDivider(color = dividerColor)
                             }
                         }
                     }
@@ -342,8 +329,11 @@ fun OpenNoiseScreen(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = surfaceElevated,
+                        border = BorderStroke(1.dp, dividerColor),
                         tonalElevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
