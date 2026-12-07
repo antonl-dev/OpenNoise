@@ -3,11 +3,16 @@ package dev.antonl.opennoise.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,18 +30,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antonl.opennoise.data.GenreRepository
 import dev.antonl.opennoise.model.Genre
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /**
  * Hardware-accelerated 2D scatter-plot canvas for exploring 5,400+ music genres
- * with O(1) grid-based label collision avoidance.
+ * with momentum fling physics and exact text-width collision culling.
  */
 @Composable
 fun GenreMapCanvas(
@@ -50,7 +58,7 @@ fun GenreMapCanvas(
     val density = LocalDensity.current
     val tapRadiusPx = with(density) { 44.dp.toPx() }
     val baseTextSizePx = with(density) { 14.dp.toPx() }
-    val cellWidthPx = with(density) { 125.dp.toPx() }
+    val cellWidthPx = with(density) { 28.dp.toPx() }
     val cellHeightPx = with(density) { 36.dp.toPx() }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
@@ -61,11 +69,13 @@ fun GenreMapCanvas(
     val animX = remember { Animatable(0f) }
     val animY = remember { Animatable(0f) }
     val animScale = remember { Animatable(0.95f) }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(cameraTarget, canvasSize) {
         val target = cameraTarget ?: return@LaunchedEffect
         if (canvasSize.width == 0 || canvasSize.height == 0) return@LaunchedEffect
 
+        flingJob?.cancel()
         val targetScale = scale.coerceIn(1.1f, 2.0f)
         val endOffsetX = canvasSize.width / 2f - target.x * targetScale
         val endOffsetY = canvasSize.height / 2f - target.y * targetScale
@@ -74,14 +84,10 @@ fun GenreMapCanvas(
         animY.snapTo(offsetY)
         animScale.snapTo(scale)
 
-        launch {
-            animScale.animateTo(targetScale, tween(420)) { scale = value }
-        }
-        launch {
-            animX.animateTo(endOffsetX, tween(420)) { offsetX = value }
-        }
-        launch {
-            animY.animateTo(endOffsetY, tween(420)) { offsetY = value }
+        flingJob = launch {
+            launch { animScale.animateTo(targetScale, tween(420)) { scale = value } }
+            launch { animX.animateTo(endOffsetX, tween(420)) { offsetX = value } }
+            launch { animY.animateTo(endOffsetY, tween(420)) { offsetY = value } }
         }
     }
 
@@ -99,14 +105,60 @@ fun GenreMapCanvas(
             .background(Color.Black)
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val oldScale = scale
-                    val newScale = (oldScale * zoom).coerceIn(0.22f, 4.5f)
-                    val zoomFactor = newScale / oldScale
+                val decay = exponentialDecay<Float>(frictionMultiplier = 2.0f)
+                awaitEachGesture {
+                    val velocityTracker = VelocityTracker()
+                    awaitFirstDown(requireUnconsumed = false)
+                    flingJob?.cancel()
 
-                    offsetX = centroid.x - (centroid.x - offsetX) * zoomFactor + pan.x
-                    offsetY = centroid.y - (centroid.y - offsetY) * zoomFactor + pan.y
-                    scale = newScale
+                    var wasMultiTouch = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val activePointers = event.changes.count { it.pressed }
+                        if (activePointers > 1) wasMultiTouch = true
+
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        val centroid = event.calculateCentroid(useCurrent = true)
+
+                        if (zoom != 1f || pan != Offset.Zero) {
+                            val oldScale = scale
+                            val newScale = (oldScale * zoom).coerceIn(0.22f, 4.5f)
+                            val zoomFactor = newScale / oldScale
+
+                            if (centroid != Offset.Unspecified) {
+                                offsetX = centroid.x - (centroid.x - offsetX) * zoomFactor + pan.x
+                                offsetY = centroid.y - (centroid.y - offsetY) * zoomFactor + pan.y
+                            } else {
+                                offsetX += pan.x
+                                offsetY += pan.y
+                            }
+                            scale = newScale
+                        }
+
+                        if (!wasMultiTouch && activePointers == 1) {
+                            val change = event.changes.firstOrNull { it.pressed }
+                            if (change != null && change.positionChanged()) {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+
+                    if (!wasMultiTouch) {
+                        val velocity = velocityTracker.calculateVelocity()
+                        if (hypot(velocity.x, velocity.y) > 120f) {
+                            flingJob = scope.launch {
+                                animX.snapTo(offsetX)
+                                animY.snapTo(offsetY)
+                                launch {
+                                    animX.animateDecay(velocity.x, decay) { offsetX = value }
+                                }
+                                launch {
+                                    animY.animateDecay(velocity.y, decay) { offsetY = value }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .pointerInput(genres) {
@@ -130,7 +182,7 @@ fun GenreMapCanvas(
     ) {
         val w = size.width
         val h = size.height
-        val marginX = 220f
+        val marginX = 240f
         val marginY = 80f
 
         val cols = ((w / cellWidthPx).toInt() + 2).coerceAtLeast(1)
@@ -140,14 +192,18 @@ fun GenreMapCanvas(
         val dotRadius = (3.5f + scale * 2.0f).coerceIn(3f, 8f)
         textPaint.textSize = (baseTextSizePx * (0.85f + scale * 0.14f)).coerceIn(28f, 44f)
 
-        // Reserve selected genre's cell first so it is always visible.
+        // Reserve selected genre's exact label span first so it is always legible.
         if (selectedGenre != null) {
             val sx = selectedGenre.x * scale + offsetX
             val sy = selectedGenre.y * scale + offsetY
             if (sx in -marginX..(w + marginX) && sy in -marginY..(h + marginY)) {
-                val c = (sx / cellWidthPx).toInt().coerceIn(0, cols - 1)
-                val r = (sy / cellHeightPx).toInt().coerceIn(0, rows - 1)
-                occupied[r * cols + c] = true
+                val halfW = textPaint.measureText(selectedGenre.name) / 2f + 24f
+                val startCol = ((sx - halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
+                val endCol = ((sx + halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
+                val row = (sy / cellHeightPx).toInt().coerceIn(0, rows - 1)
+                for (c in startCol..endCol) {
+                    occupied[row * cols + c] = true
+                }
             }
         }
 
@@ -161,17 +217,28 @@ fun GenreMapCanvas(
 
             val isSelected = genre == selectedGenre
             val composeColor = Color(genre.colorArgb)
-
-            val col = (sx / cellWidthPx).toInt().coerceIn(0, cols - 1)
             val row = (sy / cellHeightPx).toInt().coerceIn(0, rows - 1)
-            val cellIndex = row * cols + col
-            val canDrawLabel = isSelected || !occupied[cellIndex]
 
-            if (canDrawLabel && !isSelected) {
-                occupied[cellIndex] = true
+            var canDrawLabel = isSelected
+            if (!isSelected) {
+                val halfW = textPaint.measureText(genre.name) / 2f + 16f
+                val startCol = ((sx - halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
+                val endCol = ((sx + halfW) / cellWidthPx).toInt().coerceIn(0, cols - 1)
+                var free = true
+                for (c in startCol..endCol) {
+                    if (occupied[row * cols + c]) {
+                        free = false
+                        break
+                    }
+                }
+                if (free) {
+                    canDrawLabel = true
+                    for (c in startCol..endCol) {
+                        occupied[row * cols + c] = true
+                    }
+                }
             }
 
-            // Draw dot (dimmed if label is hidden due to collision, matching EverySound's depth)
             drawCircle(
                 color = if (isSelected) Color.White else composeColor.copy(alpha = if (canDrawLabel) 0.9f else 0.35f),
                 radius = if (isSelected) dotRadius * 1.4f else dotRadius,
