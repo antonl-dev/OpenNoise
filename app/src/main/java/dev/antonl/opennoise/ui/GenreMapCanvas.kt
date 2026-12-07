@@ -284,7 +284,7 @@ fun GenreMapCanvas(
                             val padX = 28f
                             val padY = 18f
                             val pillBg = if (isDark) Color.Black.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.92f)
-                            val pillBorder = if (isDark) Color.White.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.82f)
+                            val pillBorder = Color(displayColor).copy(alpha = 0.85f)
                             drawRoundRect(
                                 color = pillBg,
                                 topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY),
@@ -300,8 +300,7 @@ fun GenreMapCanvas(
                             )
                         }
 
-                        val selectedTextColor = if (isDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-                        textPaint.color = if (isSelected) selectedTextColor else displayColor
+                        textPaint.color = displayColor
                         textPaint.alpha = (labelAlpha * 255f).toInt().coerceIn(0, 255)
                         native.drawText(genre.name, sx, sy + textBaselineOffset, textPaint)
                     }
