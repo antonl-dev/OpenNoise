@@ -52,6 +52,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -162,7 +163,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                         Icon(
                             Icons.Rounded.HourglassBottom,
                             contentDescription = "Era",
-                            tint = if (settings.eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else Color.Unspecified,
+                            tint = if (settings.eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else LocalContentColor.current,
                         )
                     },
                     label = { Text(if (settings.eraFilter == EraFilter.ALL) "Era" else settings.eraFilter.label) },
