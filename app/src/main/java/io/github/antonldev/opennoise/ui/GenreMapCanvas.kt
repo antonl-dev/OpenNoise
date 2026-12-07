@@ -1,12 +1,16 @@
 package io.github.antonldev.opennoise.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.DecayAnimation
+import androidx.compose.animation.core.FloatDecayAnimationSpec
+import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,10 +61,71 @@ private class MapCameraState {
     var offsetX by mutableFloatStateOf(-GenreRepository.WORLD_WIDTH * 0.01f)
     var offsetY by mutableFloatStateOf(-GenreRepository.WORLD_HEIGHT * 0.01f)
     var canvasSize by mutableStateOf(IntSize.Zero)
-    val animX = Animatable(0f)
-    val animY = Animatable(0f)
     val flyProgress = Animatable(0f)
     var flingJob: Job? = null
+}
+
+private class DotMeshBuffer(maxDots: Int) {
+    private val spriteSize = 32f
+    private val sprite: Bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+        val c = android.graphics.Canvas(this)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.FILL
+        }
+        c.drawCircle(16f, 16f, 15f, p)
+    }
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        shader = BitmapShader(sprite, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val verts = FloatArray(maxDots * 8)
+    val texs = FloatArray(maxDots * 8) { idx ->
+        when (idx % 8) {
+            2, 4, 6 -> spriteSize
+            else -> 0f
+        }
+    }
+    val colors = IntArray(maxDots * 4)
+    val indices = ShortArray(maxDots * 6) { idx ->
+        val quad = (idx / 6) * 4
+        when (idx % 6) {
+            0 -> quad.toShort()
+            1, 3 -> (quad + 1).toShort()
+            2, 4 -> (quad + 2).toShort()
+            else -> (quad + 3).toShort()
+        }
+    }
+    var dotCount = 0
+
+    init {
+        for (i in 0 until maxDots) {
+            val base = i * 8
+            texs[base] = 0f; texs[base + 1] = 0f
+            texs[base + 2] = spriteSize; texs[base + 3] = 0f
+            texs[base + 4] = 0f; texs[base + 5] = spriteSize
+            texs[base + 6] = spriteSize; texs[base + 7] = spriteSize
+        }
+    }
+
+    fun add(sx: Float, sy: Float, r: Float, argbColor: Int) {
+        val vBase = dotCount * 8
+        if (vBase + 7 >= verts.size) return
+        val x0 = sx - r
+        val y0 = sy - r
+        val x1 = sx + r
+        val y1 = sy + r
+        verts[vBase] = x0; verts[vBase + 1] = y0
+        verts[vBase + 2] = x1; verts[vBase + 3] = y0
+        verts[vBase + 4] = x0; verts[vBase + 5] = y1
+        verts[vBase + 6] = x1; verts[vBase + 7] = y1
+
+        val cBase = dotCount * 4
+        colors[cBase] = argbColor
+        colors[cBase + 1] = argbColor
+        colors[cBase + 2] = argbColor
+        colors[cBase + 3] = argbColor
+        dotCount++
+    }
 }
 
 /**
@@ -94,16 +161,18 @@ fun GenreMapCanvas(
             textAlign = Paint.Align.CENTER
         }
     }
-    val dotPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL } }
     val bitmapPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val dstRect = remember { RectF() }
     val dotCloudBitmap = remember(genres, isDark) {
         if (genres.isEmpty()) null else buildDotCloudBitmap(genres, isDark)
     }
+    val sortedLowZoom = remember(lowZoomGenres) { lowZoomGenres.sortedBy { it.minScale } }
+    val dotMesh = remember(genres.size) { DotMeshBuffer(genres.size.coerceAtLeast(1)) }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer()
             .background(if (isDark) Color.Black else Color(0xFFFAFAFC))
             .onSizeChanged { camera.canvasSize = it }
             .pointerInput(Unit) { handleMapGestures(camera, scope) }
@@ -128,7 +197,7 @@ fun GenreMapCanvas(
             drawContext.canvas.nativeCanvas.drawBitmap(dotCloudBitmap, null, dstRect, bitmapPaint)
         }
         if (camera.scale < 0.24f) {
-            drawLowZoomLabels(lowZoomGenres, camera, selectedGenre, isDark, baseTextSizePx, textPaint)
+            drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, baseTextSizePx, textPaint)
         } else {
             drawGenreBuckets(
                 buckets = buckets,
@@ -139,7 +208,7 @@ fun GenreMapCanvas(
                 dotFadeIn = (1f - cloudBlend).coerceIn(0f, 1f),
                 baseTextSizePx = baseTextSizePx,
                 textPaint = textPaint,
-                dotPaint = dotPaint,
+                dotMesh = dotMesh,
             )
         }
     }
@@ -194,7 +263,7 @@ private suspend fun PointerInputScope.handleMapGestures(
     camera: MapCameraState,
     scope: CoroutineScope,
 ) {
-    val decay = exponentialDecay<Float>(frictionMultiplier = 2.0f)
+    val decaySpec = FloatExponentialDecaySpec(frictionMultiplier = 2.0f)
     awaitEachGesture {
         val velocityTracker = VelocityTracker()
         awaitFirstDown(requireUnconsumed = false)
@@ -216,7 +285,7 @@ private suspend fun PointerInputScope.handleMapGestures(
         if (!wasMultiTouch) {
             val velocity = velocityTracker.calculateVelocity()
             if (hypot(velocity.x, velocity.y) > 120f) {
-                startFling(camera, scope, velocity.x, velocity.y, decay)
+                startFling(camera, scope, velocity.x, velocity.y, decaySpec)
             }
         }
     }
@@ -247,13 +316,21 @@ private fun startFling(
     scope: CoroutineScope,
     vx: Float,
     vy: Float,
-    decay: androidx.compose.animation.core.DecayAnimationSpec<Float>,
+    decaySpec: FloatDecayAnimationSpec,
 ) {
     camera.flingJob = scope.launch {
-        camera.animX.snapTo(camera.offsetX)
-        camera.animY.snapTo(camera.offsetY)
-        launch { camera.animX.animateDecay(vx, decay) { camera.offsetX = value } }
-        launch { camera.animY.animateDecay(vy, decay) { camera.offsetY = value } }
+        val animX = DecayAnimation(decaySpec, camera.offsetX, vx)
+        val animY = DecayAnimation(decaySpec, camera.offsetY, vy)
+        val startNanos = withFrameNanos { it }
+        var finished = false
+        while (!finished) {
+            withFrameNanos { frameNanos ->
+                val elapsed = (frameNanos - startNanos).coerceAtLeast(0L)
+                camera.offsetX = animX.getValueFromNanos(elapsed)
+                camera.offsetY = animY.getValueFromNanos(elapsed)
+                finished = animX.isFinishedFromNanos(elapsed) && animY.isFinishedFromNanos(elapsed)
+            }
+        }
     }
 }
 
@@ -299,9 +376,9 @@ private fun DrawScope.drawLowZoomLabels(
 
     for (i in 0 until lowZoomGenres.size) {
         val g = lowZoomGenres[i]
-        if (g == selectedGenre) continue
         val alpha = ((curScale - g.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
-        if (alpha <= 0.04f) continue
+        if (alpha <= 0.04f) break
+        if (g == selectedGenre) continue
         val sx = g.x * curScale + camera.offsetX
         val sy = g.y * curScale + camera.offsetY
         if (sx < -220f || sx > size.width + 220f || sy < -60f || sy > size.height + 60f) continue
@@ -327,7 +404,7 @@ private fun DrawScope.drawGenreBuckets(
     dotFadeIn: Float,
     baseTextSizePx: Float,
     textPaint: Paint,
-    dotPaint: Paint,
+    dotMesh: DotMeshBuffer,
 ) {
     val curScale = camera.scale
     val colStart = ((-240f - camera.offsetX) / curScale / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
@@ -339,53 +416,83 @@ private fun DrawScope.drawGenreBuckets(
     val textSize = (baseTextSizePx * (0.92f + curScale * 0.14f)).coerceIn(42f, 68f)
     textPaint.textSize = textSize
 
+    if (drawDots && dotFadeIn > 0.02f) {
+        dotMesh.dotCount = 0
+        for (r in rowStart..rowEnd) {
+            val rowOffset = r * GenreRepository.BUCKET_COLS
+            for (c in colStart..colEnd) {
+                val bucket = buckets[rowOffset + c]
+                for (i in 0 until bucket.size) {
+                    collectNodeDot(bucket[i], camera, selectedGenre, isDark, dotFadeIn, dotRadius, dotMesh)
+                }
+            }
+        }
+        if (dotMesh.dotCount > 0) {
+            drawContext.canvas.nativeCanvas.drawVertices(
+                android.graphics.Canvas.VertexMode.TRIANGLES,
+                dotMesh.dotCount * 8,
+                dotMesh.verts,
+                0,
+                dotMesh.texs,
+                0,
+                dotMesh.colors,
+                0,
+                dotMesh.indices,
+                0,
+                dotMesh.dotCount * 6,
+                dotMesh.paint,
+            )
+        }
+    }
+
     for (r in rowStart..rowEnd) {
         val rowOffset = r * GenreRepository.BUCKET_COLS
         for (c in colStart..colEnd) {
             val bucket = buckets[rowOffset + c]
             for (i in 0 until bucket.size) {
-                drawGenreNode(bucket[i], camera, selectedGenre, isDark, drawDots, dotFadeIn, dotRadius, textSize, textPaint, dotPaint)
+                drawGenreLabel(bucket[i], camera, selectedGenre, isDark, textSize, textPaint)
             }
         }
     }
 }
 
-private fun DrawScope.drawGenreNode(
+private fun collectNodeDot(
     genre: Genre,
     camera: MapCameraState,
     selectedGenre: Genre?,
     isDark: Boolean,
-    drawDots: Boolean,
     dotFadeIn: Float,
     dotRadius: Float,
-    textSize: Float,
-    textPaint: Paint,
-    dotPaint: Paint,
+    dotMesh: DotMeshBuffer,
 ) {
+    val isSelected = genre == selectedGenre
+    val labelAlpha = if (isSelected) 1f else ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+    val baseDotAlpha = if (isSelected) 255f else (1f - labelAlpha) * 235f
+    val dotAlpha = (baseDotAlpha * dotFadeIn).toInt().coerceIn(0, 255)
+    if (dotAlpha <= 4) return
+
     val sx = genre.x * camera.scale + camera.offsetX
     val sy = genre.y * camera.scale + camera.offsetY
-    val isSelected = genre == selectedGenre
-    val labelAlpha = if (isSelected && camera.scale >= 0.24f) {
-        1f
-    } else if (isSelected) {
-        0f
-    } else {
-        ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
-    }
     val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
+    val tinted = (dotAlpha shl 24) or (displayColor and 0x00FFFFFF)
+    dotMesh.add(sx, sy, dotRadius, tinted)
+}
 
-    if (isSelected && camera.scale < 0.24f) {
-        drawCircle(color = Color.White, radius = dotRadius * 1.45f, center = Offset(sx, sy), style = Stroke(width = 4.5f))
-    } else if (drawDots) {
-        val baseDotAlpha = if (isSelected) 255f else (1f - labelAlpha) * 235f
-        val dotAlpha = (baseDotAlpha * dotFadeIn).toInt().coerceIn(0, 255)
-        if (dotAlpha > 4) {
-            dotPaint.color = displayColor
-            dotPaint.alpha = dotAlpha
-            drawContext.canvas.nativeCanvas.drawCircle(sx, sy, dotRadius, dotPaint)
-        }
-    }
+private fun DrawScope.drawGenreLabel(
+    genre: Genre,
+    camera: MapCameraState,
+    selectedGenre: Genre?,
+    isDark: Boolean,
+    textSize: Float,
+    textPaint: Paint,
+) {
+    val isSelected = genre == selectedGenre
+    val labelAlpha = if (isSelected) 1f else ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
     if (labelAlpha <= 0.04f) return
+
+    val sx = genre.x * camera.scale + camera.offsetX
+    val sy = genre.y * camera.scale + camera.offsetY
+    val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
 
     if (isSelected) {
         val textWidth = textPaint.measureText(genre.name)
