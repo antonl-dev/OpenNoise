@@ -35,7 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -177,7 +177,7 @@ fun OpenNoiseScreen(viewModel: OpenNoiseViewModel) {
                                 showTimeTravel = !showTimeTravel
                             }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.History,
+                                    imageVector = Icons.Rounded.HourglassBottom,
                                     contentDescription = "Time Travel",
                                     tint = if (settings.eraFilter != EraFilter.ALL || showTimeTravel) Color(0xFFFFB74D) else Color(0xFF9AA3B2),
                                 )
