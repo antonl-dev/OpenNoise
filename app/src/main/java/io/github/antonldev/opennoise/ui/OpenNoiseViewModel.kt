@@ -306,15 +306,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateStartupMode(mode: StartupMode) = updateSettings(_settings.value.copy(startupMode = mode))
 
-    fun toggleMusicClient(client: MusicClient, currentlyVisible: List<MusicClient>) {
-        val base = (_settings.value.customClients ?: currentlyVisible.toSet()).toMutableSet()
-        if (!base.add(client) && base.size > 1) {
-            base.remove(client)
-        }
-        updateSettings(_settings.value.copy(customClients = base))
-    }
-
-    fun resetMusicClientsToAuto() = updateSettings(_settings.value.copy(customClients = null))
+    fun updateDefaultClient(client: MusicClient?) = updateSettings(_settings.value.copy(defaultClient = client))
 
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
@@ -326,10 +318,10 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .putString(KEY_ERA_FILTER, updated.eraFilter.name)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
             .putString(KEY_STARTUP_MODE, updated.startupMode.name)
-        if (updated.customClients == null) {
-            editor.remove(KEY_CUSTOM_CLIENTS)
+        if (updated.defaultClient == null) {
+            editor.remove(KEY_DEFAULT_CLIENT)
         } else {
-            editor.putStringSet(KEY_CUSTOM_CLIENTS, updated.customClients.map { it.name }.toSet())
+            editor.putString(KEY_DEFAULT_CLIENT, updated.defaultClient.name)
         }
         editor.apply()
     }
@@ -347,10 +339,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         val startupName = prefs.getString(KEY_STARTUP_MODE, StartupMode.LAST.name)
         val startup = runCatching { StartupMode.valueOf(startupName ?: "") }
             .getOrDefault(StartupMode.LAST)
-        val savedClients = prefs.getStringSet(KEY_CUSTOM_CLIENTS, null)
-            ?.mapNotNull { name -> runCatching { MusicClient.valueOf(name) }.getOrNull() }
-            ?.toSet()
-            ?.takeIf { it.isNotEmpty() }
+        val savedClientName = prefs.getString(KEY_DEFAULT_CLIENT, null)
+        val savedClient = savedClientName?.let { name -> runCatching { MusicClient.valueOf(name) }.getOrNull() }
         return AppSettings(
             autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
             previewSource = source,
@@ -359,7 +349,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             eraFilter = era,
             themeMode = theme,
             startupMode = startup,
-            customClients = savedClients,
+            defaultClient = savedClient,
         )
     }
 
@@ -390,6 +380,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_ERA_FILTER = "era_filter"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_STARTUP_MODE = "startup_mode"
-        const val KEY_CUSTOM_CLIENTS = "custom_clients"
+        const val KEY_DEFAULT_CLIENT = "default_client"
     }
 }

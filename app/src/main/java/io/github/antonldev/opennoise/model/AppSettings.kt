@@ -8,10 +8,9 @@ import android.net.Uri
 enum class MusicClient(
     val label: String,
     val packageName: String,
-    val defaultVisible: Boolean = false,
 ) {
-    SPOTIFY("Spotify", "com.spotify.music", defaultVisible = true),
-    YT_MUSIC("YT Music", "com.google.android.apps.youtube.music", defaultVisible = true),
+    SPOTIFY("Spotify", "com.spotify.music"),
+    YT_MUSIC("YT Music", "com.google.android.apps.youtube.music"),
     APPLE_MUSIC("Apple Music", "com.apple.android.music"),
     SOUNDCLOUD("SoundCloud", "com.soundcloud.android"),
     DEEZER("Deezer", "deezer.android.app"),
@@ -89,5 +88,5 @@ data class AppSettings(
     val eraFilter: EraFilter = EraFilter.ALL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val startupMode: StartupMode = StartupMode.LAST,
-    val customClients: Set<MusicClient>? = null,
+    val defaultClient: MusicClient? = null,
 )

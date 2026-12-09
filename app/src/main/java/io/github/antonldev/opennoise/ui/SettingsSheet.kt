@@ -50,9 +50,8 @@ fun SettingsSheet(
     onPreviewSourceChange: (PreviewSource) -> Unit,
     onShowDotsChange: (Boolean) -> Unit,
     onLargeLabelsChange: (Boolean) -> Unit,
-    visibleClients: List<MusicClient>,
-    onToggleClient: (MusicClient) -> Unit,
-    onResetClientsAuto: () -> Unit,
+    installedClients: List<MusicClient>,
+    onSelectDefaultClient: (MusicClient?) -> Unit,
     currentVersion: String,
     updateState: UpdateState,
     onCheckForUpdates: () -> Unit,
@@ -98,11 +97,10 @@ fun SettingsSheet(
                 secondaryText = secondaryText,
                 onCheckedChange = onLargeLabelsChange,
             )
-            MusicClientsSelector(
-                isAuto = settings.customClients == null,
-                visibleClients = visibleClients,
-                onResetAuto = onResetClientsAuto,
-                onToggleClient = onToggleClient,
+            DefaultMusicAppSelector(
+                defaultClient = settings.defaultClient,
+                installedClients = installedClients,
+                onSelectDefaultClient = onSelectDefaultClient,
             )
             HorizontalDivider(color = dividerColor)
             AboutSection(
@@ -161,21 +159,25 @@ private fun PreviewSourceSelector(selected: PreviewSource, onSelect: (PreviewSou
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MusicClientsSelector(
-    isAuto: Boolean,
-    visibleClients: List<MusicClient>,
-    onResetAuto: () -> Unit,
-    onToggleClient: (MusicClient) -> Unit,
+private fun DefaultMusicAppSelector(
+    defaultClient: MusicClient?,
+    installedClients: List<MusicClient>,
+    onSelectDefaultClient: (MusicClient?) -> Unit,
 ) {
+    val options = installedClients.ifEmpty { MusicClient.entries }
     Column {
-        Text("Music app buttons", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text("Default music app", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilterChip(selected = isAuto, onClick = onResetAuto, label = { Text("Auto (Installed)") })
-            MusicClient.entries.forEach { client ->
+            FilterChip(
+                selected = defaultClient == null,
+                onClick = { onSelectDefaultClient(null) },
+                label = { Text("Ask on tap") },
+            )
+            options.forEach { client ->
                 FilterChip(
-                    selected = client in visibleClients && !isAuto,
-                    onClick = { onToggleClient(client) },
+                    selected = defaultClient == client,
+                    onClick = { onSelectDefaultClient(client) },
                     label = { Text(client.label) },
                 )
             }

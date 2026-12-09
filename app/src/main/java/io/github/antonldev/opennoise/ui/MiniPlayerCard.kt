@@ -9,7 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,25 +19,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,15 +72,17 @@ fun MiniPlayerOverlay(
     viewModel: OpenNoiseViewModel,
     selectedGenre: Genre?,
     favoriteNames: Set<String>,
-    visibleClients: List<MusicClient>,
+    installedClients: List<MusicClient>,
+    defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
+    onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
+    onRandomGenre: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val nearbyGenres by viewModel.nearbyGenres.collectAsState()
-    val previewTracks by viewModel.previewTracks.collectAsState()
-    val trackIndex by viewModel.trackIndex.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
+    val previewTracks by viewModel.previewTracks.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
 
@@ -87,7 +94,6 @@ fun MiniPlayerOverlay(
                 nearbyGenres = nearbyGenres,
                 previewTrack = previewTrack,
                 trackCount = previewTracks.size,
-                trackIndex = trackIndex,
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
                 onToggleFavorite = { viewModel.toggleFavorite(genre) },
@@ -97,8 +103,11 @@ fun MiniPlayerOverlay(
                 onPreviousTrack = viewModel::previousTrack,
                 onNextTrack = viewModel::nextTrack,
                 onClose = viewModel::clearSelection,
-                visibleClients = visibleClients,
+                onRandomGenre = onRandomGenre,
+                installedClients = installedClients,
+                defaultClient = defaultClient,
                 resolvedPackages = resolvedPackages,
+                onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = { client -> onOpenClient(client, genre.name) },
             )
         }
@@ -112,7 +121,6 @@ private fun GenrePreviewCard(
     nearbyGenres: List<Genre>,
     previewTrack: PreviewTrack?,
     trackCount: Int,
-    trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
     onToggleFavorite: () -> Unit,
@@ -122,166 +130,383 @@ private fun GenrePreviewCard(
     onPreviousTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onClose: () -> Unit,
-    visibleClients: List<MusicClient>,
+    onRandomGenre: () -> Unit,
+    installedClients: List<MusicClient>,
+    defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
+    onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient) -> Unit,
 ) {
+    var showAppPicker by remember { mutableStateOf(false) }
+    var showNearbyDialog by remember { mutableStateOf(false) }
+    val pickerClients = installedClients.ifEmpty { MusicClient.entries }
+    val activeClient = defaultClient?.takeIf { it in pickerClients }
+        ?: if (installedClients.size == 1) installedClients.first() else null
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        ActionChipsRow(
+            genre = genre,
+            activeClient = activeClient,
+            resolvedPackages = resolvedPackages,
+            onCenterGenre = onCenterGenre,
+            onOpenAppClick = {
+                if (activeClient != null) onOpenClient(activeClient) else showAppPicker = true
+            },
+            onRandomGenre = onRandomGenre,
+        )
+
+        CompactPlayerCard(
+            genre = genre,
+            previewTrack = previewTrack,
+            trackCount = trackCount,
+            isLoading = isLoading,
+            isPlaying = isPlaying,
+            isFavorite = isFavorite,
+            hasNearby = nearbyGenres.isNotEmpty(),
+            hasMultipleClients = pickerClients.size > 1,
+            onToggleFavorite = onToggleFavorite,
+            onPreviousTrack = onPreviousTrack,
+            onTogglePlay = onTogglePlay,
+            onNextTrack = onNextTrack,
+            onShowNearby = { showNearbyDialog = true },
+            onSwitchApp = { showAppPicker = true },
+            onClose = onClose,
+        )
+    }
+
+    if (showAppPicker) {
+        MusicAppPickerDialog(
+            clients = pickerClients,
+            hasInstalled = installedClients.isNotEmpty(),
+            resolvedPackages = resolvedPackages,
+            onDismiss = { showAppPicker = false },
+            onPick = { client ->
+                showAppPicker = false
+                onSelectDefaultClient(client)
+                onOpenClient(client)
+            },
+        )
+    }
+
+    if (showNearbyDialog) {
+        NearbyGenresDialog(
+            genreName = genre.name,
+            nearbyGenres = nearbyGenres,
+            onDismiss = { showNearbyDialog = false },
+            onSelect = { neighbor ->
+                showNearbyDialog = false
+                onSelectNearby(neighbor)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ActionChipsRow(
+    genre: Genre,
+    activeClient: MusicClient?,
+    resolvedPackages: Map<MusicClient, String?>,
+    onCenterGenre: () -> Unit,
+    onOpenAppClick: () -> Unit,
+    onRandomGenre: () -> Unit,
+) {
+    val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = pillBg,
+            tonalElevation = 4.dp,
+            modifier = Modifier.weight(1f, fill = false).clickable(onClick = onCenterGenre),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+            ) {
+                Text(
+                    text = genre.name,
+                    color = onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = "Center genre", tint = onSurface, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Surface(
+            shape = CircleShape,
+            color = pillBg,
+            tonalElevation = 4.dp,
+            modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (activeClient != null) {
+                    AppButtonIcon(icon = rememberAppIcon(resolvedPackages[activeClient] ?: activeClient.packageName))
+                } else {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = "Open in app", tint = onSurface, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        Surface(
+            shape = CircleShape,
+            color = pillBg,
+            tonalElevation = 4.dp,
+            modifier = Modifier.size(42.dp).clickable(onClick = onRandomGenre),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre", tint = onSurface, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactPlayerCard(
+    genre: Genre,
+    previewTrack: PreviewTrack?,
+    trackCount: Int,
+    isLoading: Boolean,
+    isPlaying: Boolean,
+    isFavorite: Boolean,
+    hasNearby: Boolean,
+    hasMultipleClients: Boolean,
+    onToggleFavorite: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNextTrack: () -> Unit,
+    onShowNearby: () -> Unit,
+    onSwitchApp: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
+    var showMenu by remember { mutableStateOf(false) }
+
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         tonalElevation = 8.dp,
         shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            PreviewCardHeader(genre, previewTrack, isLoading, isFavorite, onCenterGenre, onToggleFavorite, onClose)
-            if (isLoading || previewTrack != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                TrackTransportRow(genre, isLoading, isPlaying, trackIndex, trackCount, onPreviousTrack, onTogglePlay, onNextTrack)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Color(genre.colorArgb).copy(alpha = 0.25f)),
+            ) {
+                if (artwork != null) {
+                    Image(bitmap = artwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                }
             }
-            if (nearbyGenres.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                NearbyGenresRow(nearbyGenres, onSelectNearby)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = previewTrack?.trackName ?: genre.name,
+                    color = onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        isLoading -> "Loading preview..."
+                        previewTrack != null -> previewTrack.artistName
+                        else -> "No preview available"
+                    },
+                    color = onSurfaceSubtle,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TransportControlsRow(
+                    genre = genre,
+                    isFavorite = isFavorite,
+                    isLoading = isLoading,
+                    isPlaying = isPlaying,
+                    canSkip = trackCount > 1,
+                    onToggleFavorite = onToggleFavorite,
+                    onPreviousTrack = onPreviousTrack,
+                    onTogglePlay = onTogglePlay,
+                    onNextTrack = onNextTrack,
+                    onMoreClick = { showMenu = true },
+                    moreMenu = {
+                        PlayerMoreMenu(
+                            expanded = showMenu,
+                            hasNearby = hasNearby,
+                            hasMultipleClients = hasMultipleClients,
+                            onDismiss = { showMenu = false },
+                            onShowNearby = { showMenu = false; onShowNearby() },
+                            onSwitchApp = { showMenu = false; onSwitchApp() },
+                            onClose = { showMenu = false; onClose() },
+                        )
+                    },
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            MusicClientButtonsRow(visibleClients, resolvedPackages, onOpenClient)
         }
     }
 }
 
 @Composable
-private fun PreviewCardHeader(
+private fun TransportControlsRow(
     genre: Genre,
-    previewTrack: PreviewTrack?,
-    isLoading: Boolean,
     isFavorite: Boolean,
-    onCenterGenre: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
-    val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    val subtitle = when {
-        isLoading -> "Finding 30s preview..."
-        previewTrack != null -> {
-            val yearTag = previewTrack.releaseYear?.let { " ($it)" } ?: ""
-            "${previewTrack.trackName} • ${previewTrack.artistName}$yearTag"
-        }
-        else -> "No preview found — open in streaming app"
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            if (artwork != null) {
-                Image(bitmap = artwork, contentDescription = "Album artwork", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(22.dp))
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f).clickable(onClick = onCenterGenre)) {
-            Text(genre.name, color = Color(genre.colorArgb), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = onSurfaceSubtle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
-            Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = "Favorite", tint = if (isFavorite) Color(0xFFFF6B8B) else onSurfaceSubtle)
-        }
-        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = onSurfaceSubtle)
-        }
-    }
-}
-
-@Composable
-private fun TrackTransportRow(
-    genre: Genre,
     isLoading: Boolean,
     isPlaying: Boolean,
-    trackIndex: Int,
-    trackCount: Int,
+    canSkip: Boolean,
+    onToggleFavorite: () -> Unit,
     onPreviousTrack: () -> Unit,
     onTogglePlay: () -> Unit,
     onNextTrack: () -> Unit,
+    onMoreClick: () -> Unit,
+    moreMenu: @Composable () -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = if (isLoading) "Loading tracks..." else "Track ${trackIndex + 1} of $trackCount",
-            style = MaterialTheme.typography.labelSmall,
-            color = onSurfaceSubtle,
-        )
+    val skipTint = if (canSkip) onSurface else onSurfaceSubtle.copy(alpha = 0.4f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+    ) {
+        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
+            Icon(
+                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = "Favorite",
+                tint = if (isFavorite) Color(0xFFFF6B8B) else onSurface,
+            )
+        }
+        IconButton(onClick = onPreviousTrack, enabled = canSkip, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous track", tint = skipTint)
+        }
         if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = Color(genre.colorArgb))
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color(genre.colorArgb))
+            }
         } else {
-            val skipTint = if (trackCount > 1) onSurface else onSurfaceSubtle.copy(alpha = 0.4f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPreviousTrack, enabled = trackCount > 1, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous track", tint = skipTint)
-                }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                    Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (isPlaying) "Pause" else "Play", tint = onSurface)
-                }
-                IconButton(onClick = onNextTrack, enabled = trackCount > 1, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = skipTint)
-                }
+            IconButton(onClick = onTogglePlay, modifier = Modifier.size(34.dp)) {
+                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (isPlaying) "Pause" else "Play", tint = onSurface)
             }
+        }
+        IconButton(onClick = onNextTrack, enabled = canSkip, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.SkipNext, contentDescription = "Next track", tint = skipTint)
+        }
+        Box {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options", tint = onSurface)
+            }
+            moreMenu()
         }
     }
 }
 
 @Composable
-private fun NearbyGenresRow(nearbyGenres: List<Genre>, onSelectNearby: (Genre) -> Unit) {
-    val chipBg = MaterialTheme.colorScheme.surfaceVariant
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 4.dp)) {
-        items(nearbyGenres, key = { it.name }) { neighbor ->
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = chipBg,
-                border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.55f)),
-                modifier = Modifier.clickable { onSelectNearby(neighbor) },
-            ) {
-                Text(neighbor.name, color = Color(neighbor.colorArgb), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MusicClientButtonsRow(
-    visibleClients: List<MusicClient>,
-    resolvedPackages: Map<MusicClient, String?>,
-    onOpenClient: (MusicClient) -> Unit,
+private fun PlayerMoreMenu(
+    expanded: Boolean,
+    hasNearby: Boolean,
+    hasMultipleClients: Boolean,
+    onDismiss: () -> Unit,
+    onShowNearby: () -> Unit,
+    onSwitchApp: () -> Unit,
+    onClose: () -> Unit,
 ) {
-    if (visibleClients.size <= 2) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            visibleClients.forEach { client ->
-                val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
-                OutlinedButton(onClick = { onOpenClient(client) }, modifier = Modifier.weight(1f)) {
-                    AppButtonIcon(icon = icon)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(client.label, maxLines = 1)
-                }
-            }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (hasNearby) {
+            DropdownMenuItem(text = { Text("Nearby genres") }, onClick = onShowNearby)
         }
-    } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            items(visibleClients, key = { it.name }) { client ->
-                val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
-                OutlinedButton(onClick = { onOpenClient(client) }) {
-                    AppButtonIcon(icon = icon)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(client.label, maxLines = 1)
-                }
-            }
+        if (hasMultipleClients) {
+            DropdownMenuItem(text = { Text("Switch music app") }, onClick = onSwitchApp)
         }
+        DropdownMenuItem(text = { Text("Close player") }, onClick = onClose)
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NearbyGenresDialog(
+    genreName: String,
+    nearbyGenres: List<Genre>,
+    onDismiss: () -> Unit,
+    onSelect: (Genre) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Near $genreName") },
+        text = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                nearbyGenres.forEach { neighbor ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.55f)),
+                        modifier = Modifier.clickable { onSelect(neighbor) },
+                    ) {
+                        Text(
+                            neighbor.name,
+                            color = Color(neighbor.colorArgb),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun MusicAppPickerDialog(
+    clients: List<MusicClient>,
+    hasInstalled: Boolean,
+    resolvedPackages: Map<MusicClient, String?>,
+    onDismiss: () -> Unit,
+    onPick: (MusicClient) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Open in app") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (hasInstalled) "Choose your default music app:" else "No music apps detected (opens in browser):",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                clients.forEach { client ->
+                    val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onPick(client) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        AppButtonIcon(icon = icon)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(client.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 private val artworkCache = ConcurrentHashMap<String, ImageBitmap>()

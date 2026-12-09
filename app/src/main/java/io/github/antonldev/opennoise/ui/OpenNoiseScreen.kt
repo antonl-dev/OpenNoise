@@ -118,10 +118,8 @@ fun OpenNoiseScreen(
     val palette = remember(isDark) { buildPalette(isDark) }
 
     val resolvedPackages = remember(context) { MusicClient.entries.associateWith { resolveClientPackage(context, it) } }
-    val visibleClients = remember(settings.customClients, resolvedPackages) {
-        val custom = settings.customClients
-        if (custom != null) MusicClient.entries.filter { it in custom }
-        else MusicClient.entries.filter { it.defaultVisible || resolvedPackages[it] != null }
+    val installedClients = remember(resolvedPackages) {
+        MusicClient.entries.filter { resolvedPackages[it] != null }
     }
 
     Scaffold(
@@ -188,28 +186,37 @@ fun OpenNoiseScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
-            FloatingActionButton(
-                onClick = {
-                    focusManager.clearFocus()
-                    showHistory = false
-                    viewModel.jumpToRandomGenre()
-                },
-                containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
-                contentColor = palette.primaryText,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = if (selectedGenre != null) 256.dp else 16.dp),
-            ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre")
+            if (selectedGenre == null) {
+                FloatingActionButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        showHistory = false
+                        viewModel.jumpToRandomGenre()
+                    },
+                    containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
+                    contentColor = palette.primaryText,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 16.dp),
+                ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre")
+                }
             }
 
             MiniPlayerOverlay(
                 viewModel = viewModel,
                 selectedGenre = selectedGenre,
                 favoriteNames = favoriteNames,
-                visibleClients = visibleClients,
+                installedClients = installedClients,
+                defaultClient = settings.defaultClient,
                 resolvedPackages = resolvedPackages,
+                onSelectDefaultClient = viewModel::updateDefaultClient,
                 onOpenClient = { client, genreName -> openMusicClient(context, client, resolvedPackages[client], genreName) },
+                onRandomGenre = {
+                    focusManager.clearFocus()
+                    showHistory = false
+                    viewModel.jumpToRandomGenre()
+                },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
@@ -219,7 +226,7 @@ fun OpenNoiseScreen(
             genres = genres,
             favoriteNames = favoriteNames,
             settings = settings,
-            visibleClients = visibleClients,
+            installedClients = installedClients,
             palette = palette,
             viewModel = viewModel,
             onDismiss = { activeTab = NavTab.MAP },
@@ -405,7 +412,7 @@ private fun OpenNoiseSheets(
     genres: List<Genre>,
     favoriteNames: Set<String>,
     settings: io.github.antonldev.opennoise.model.AppSettings,
-    visibleClients: List<MusicClient>,
+    installedClients: List<MusicClient>,
     palette: ScreenPalette,
     viewModel: OpenNoiseViewModel,
     onDismiss: () -> Unit,
@@ -435,9 +442,8 @@ private fun OpenNoiseSheets(
             onPreviewSourceChange = viewModel::updatePreviewSource,
             onShowDotsChange = viewModel::updateShowBackgroundDots,
             onLargeLabelsChange = viewModel::updateLargeLabels,
-            visibleClients = visibleClients,
-            onToggleClient = { client -> viewModel.toggleMusicClient(client, visibleClients) },
-            onResetClientsAuto = viewModel::resetMusicClientsToAuto,
+            installedClients = installedClients,
+            onSelectDefaultClient = viewModel::updateDefaultClient,
             currentVersion = viewModel.currentVersion,
             updateState = updateState,
             onCheckForUpdates = viewModel::checkForUpdates,
