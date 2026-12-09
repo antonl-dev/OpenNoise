@@ -1,6 +1,7 @@
 package io.github.antonldev.opennoise.ui
 
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,19 +78,24 @@ fun MiniPlayerOverlay(
     installedClients: List<MusicClient>,
     defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
+    isGlobeMode: Boolean,
+    onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
     onRandomGenre: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val nearbyGenres by viewModel.nearbyGenres.collectAsState()
+    val geoGenres by viewModel.geoGenres.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val previewTracks by viewModel.previewTracks.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
+    val context = LocalContext.current
 
     AnimatedVisibility(visible = selectedGenre != null, modifier = modifier) {
         selectedGenre?.let { genre ->
+            val isOnGlobe = !isGlobeMode || geoGenres.any { it.genre.name == genre.name }
             GenrePreviewCard(
                 genre = genre,
                 isFavorite = genre.name in favoriteNames,
@@ -97,7 +105,13 @@ fun MiniPlayerOverlay(
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
                 onToggleFavorite = { viewModel.toggleFavorite(genre) },
-                onCenterGenre = { viewModel.centerOnGenre(genre) },
+                onCenterGenre = {
+                    if (isOnGlobe) {
+                        viewModel.centerOnGenre(genre)
+                    } else {
+                        Toast.makeText(context, "${genre.name} is only on the 2D map", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
                 onTogglePlay = viewModel::togglePlayPause,
                 onPreviousTrack = viewModel::previousTrack,
@@ -107,6 +121,9 @@ fun MiniPlayerOverlay(
                 installedClients = installedClients,
                 defaultClient = defaultClient,
                 resolvedPackages = resolvedPackages,
+                isGlobeMode = isGlobeMode,
+                isOnGlobe = isOnGlobe,
+                onToggleGlobe = onToggleGlobe,
                 onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = onOpenClient,
             )
@@ -134,6 +151,9 @@ private fun GenrePreviewCard(
     installedClients: List<MusicClient>,
     defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
+    isGlobeMode: Boolean,
+    isOnGlobe: Boolean,
+    onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
 ) {
@@ -148,6 +168,9 @@ private fun GenrePreviewCard(
             genre = genre,
             activeClient = activeClient,
             resolvedPackages = resolvedPackages,
+            isGlobeMode = isGlobeMode,
+            isOnGlobe = isOnGlobe,
+            onToggleGlobe = onToggleGlobe,
             onCenterGenre = onCenterGenre,
             onOpenAppClick = { onOpenClient(activeClient, songQuery) },
             onRandomGenre = onRandomGenre,
@@ -206,42 +229,65 @@ private fun ActionChipsRow(
     genre: Genre,
     activeClient: MusicClient,
     resolvedPackages: Map<MusicClient, String?>,
+    isGlobeMode: Boolean,
+    isOnGlobe: Boolean,
+    onToggleGlobe: () -> Unit,
     onCenterGenre: () -> Unit,
     onOpenAppClick: () -> Unit,
     onRandomGenre: () -> Unit,
 ) {
     val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
+    val globeTint = if (isGlobeMode) MaterialTheme.colorScheme.primary else onSurface
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        Box(modifier = Modifier.weight(1f)) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = pillBg,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.clickable(onClick = onCenterGenre),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                ) {
+                    Text(
+                        text = genre.name,
+                        color = onSurface,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    if (isOnGlobe) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Center genre", tint = onSurface, modifier = Modifier.size(18.dp))
+                    } else {
+                        Text("2D", color = onSurfaceSubtle, style = MaterialTheme.typography.labelSmall)
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Only on 2D map", tint = onSurfaceSubtle, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = CircleShape,
             color = pillBg,
             tonalElevation = 4.dp,
             shadowElevation = 4.dp,
-            modifier = Modifier.weight(1f, fill = false).clickable(onClick = onCenterGenre),
+            modifier = Modifier.size(42.dp).clickable(onClick = onToggleGlobe),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
-            ) {
-                Text(
-                    text = genre.name,
-                    color = onSurface,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = "Center genre", tint = onSurface, modifier = Modifier.size(18.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Public, contentDescription = "Toggle 3D Globe", tint = globeTint, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(modifier = Modifier.weight(1f))
         Surface(
             shape = CircleShape,
             color = pillBg,

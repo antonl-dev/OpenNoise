@@ -1,5 +1,6 @@
 package io.github.antonldev.opennoise.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -10,13 +11,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -41,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -56,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,6 +110,8 @@ fun OpenNoiseScreen(
     val genres by viewModel.genres.collectAsState()
     val buckets by viewModel.buckets.collectAsState()
     val lowZoomGenres by viewModel.lowZoomGenres.collectAsState()
+    val globeCountries by viewModel.globeCountries.collectAsState()
+    val geoGenres by viewModel.geoGenres.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val favoriteNames by viewModel.favoriteNames.collectAsState()
@@ -113,6 +123,8 @@ fun OpenNoiseScreen(
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
     var showHistory by remember { mutableStateOf(false) }
+    var isGlobeMode by remember { mutableStateOf(false) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val palette = remember(isDark) { buildPalette(isDark) }
@@ -125,34 +137,54 @@ fun OpenNoiseScreen(
     Scaffold(
         containerColor = if (isDark) Color.Black else Color(0xFFFAFAFC),
         bottomBar = {
-            OpenNoiseBottomBar(
-                activeTab = activeTab,
-                eraFilter = settings.eraFilter,
-                palette = palette,
-                onSelectTab = { tab ->
-                    focusManager.clearFocus()
-                    activeTab = tab
-                },
-            )
+            if (!isLandscape) {
+                OpenNoiseBottomBar(
+                    activeTab = activeTab,
+                    eraFilter = settings.eraFilter,
+                    palette = palette,
+                    onSelectTab = { tab ->
+                        focusManager.clearFocus()
+                        activeTab = tab
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
-            GenreMapCanvas(
-                genres = genres,
-                buckets = buckets,
-                lowZoomGenres = lowZoomGenres,
-                selectedGenre = selectedGenre,
-                cameraTarget = cameraTarget,
-                isDark = isDark,
-                showBackgroundDots = settings.showBackgroundDots,
-                largeLabels = settings.largeLabels,
-                onFlyFinished = viewModel::onFlyFinished,
-                onSelectGenre = { genre ->
-                    focusManager.clearFocus()
-                    showHistory = false
-                    viewModel.selectGenre(genre, centerCamera = false)
-                },
-            )
+            if (isGlobeMode) {
+                GenreGlobeCanvas(
+                    countries = globeCountries,
+                    geoGenres = geoGenres,
+                    selectedGenre = selectedGenre,
+                    cameraTarget = cameraTarget,
+                    isDark = isDark,
+                    showBackgroundDots = settings.showBackgroundDots,
+                    largeLabels = settings.largeLabels,
+                    onFlyFinished = viewModel::onFlyFinished,
+                    onSelectGenre = { genre ->
+                        focusManager.clearFocus()
+                        showHistory = false
+                        viewModel.selectGenre(genre, centerCamera = false)
+                    },
+                )
+            } else {
+                GenreMapCanvas(
+                    genres = genres,
+                    buckets = buckets,
+                    lowZoomGenres = lowZoomGenres,
+                    selectedGenre = selectedGenre,
+                    cameraTarget = cameraTarget,
+                    isDark = isDark,
+                    showBackgroundDots = settings.showBackgroundDots,
+                    largeLabels = settings.largeLabels,
+                    onFlyFinished = viewModel::onFlyFinished,
+                    onSelectGenre = { genre ->
+                        focusManager.clearFocus()
+                        showHistory = false
+                        viewModel.selectGenre(genre, centerCamera = false)
+                    },
+                )
+            }
 
             TopSearchAndEraOverlay(
                 genreCount = genres.size,
@@ -183,23 +215,35 @@ fun OpenNoiseScreen(
                     viewModel.selectGenre(genre, centerCamera = true)
                 },
                 onSelectEra = viewModel::updateEraFilter,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(if (isLandscape) Alignment.TopStart else Alignment.TopCenter)
+                    .then(if (isLandscape) Modifier.padding(start = 84.dp).widthIn(max = 360.dp) else Modifier),
             )
 
             if (selectedGenre == null) {
-                FloatingActionButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        showHistory = false
-                        viewModel.jumpToRandomGenre()
-                    },
-                    containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
-                    contentColor = palette.primaryText,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 16.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
                 ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre")
+                    FloatingActionButton(
+                        onClick = { isGlobeMode = !isGlobeMode },
+                        containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
+                        contentColor = if (isGlobeMode) MaterialTheme.colorScheme.primary else palette.primaryText,
+                    ) {
+                        Icon(if (isGlobeMode) Icons.Rounded.Map else Icons.Rounded.Public, contentDescription = "Toggle 3D Globe")
+                    }
+                    FloatingActionButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            showHistory = false
+                            viewModel.jumpToRandomGenre(preferGlobe = isGlobeMode)
+                        },
+                        containerColor = if (isDark) Color(0xFF1F2633) else Color.White,
+                        contentColor = palette.primaryText,
+                    ) {
+                        Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre")
+                    }
                 }
             }
 
@@ -210,15 +254,39 @@ fun OpenNoiseScreen(
                 installedClients = installedClients,
                 defaultClient = settings.defaultClient,
                 resolvedPackages = resolvedPackages,
+                isGlobeMode = isGlobeMode,
+                onToggleGlobe = {
+                    val nextGlobe = !isGlobeMode
+                    isGlobeMode = nextGlobe
+                    if (!nextGlobe || selectedGenre?.let { sel -> geoGenres.any { it.genre.name == sel.name } } == true) {
+                        selectedGenre?.let { viewModel.centerOnGenre(it) }
+                    }
+                },
                 onSelectDefaultClient = viewModel::updateDefaultClient,
                 onOpenClient = { client, genreName -> openMusicClient(context, client, resolvedPackages[client], genreName) },
                 onRandomGenre = {
                     focusManager.clearFocus()
                     showHistory = false
-                    viewModel.jumpToRandomGenre()
+                    viewModel.jumpToRandomGenre(preferGlobe = isGlobeMode)
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .align(if (isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                    .then(if (isLandscape) Modifier.widthIn(max = 380.dp).navigationBarsPadding() else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             )
+
+            if (isLandscape) {
+                OpenNoiseNavRail(
+                    activeTab = activeTab,
+                    eraFilter = settings.eraFilter,
+                    palette = palette,
+                    onSelectTab = { tab ->
+                        focusManager.clearFocus()
+                        activeTab = tab
+                    },
+                    modifier = Modifier.align(Alignment.CenterStart).navigationBarsPadding().padding(start = 12.dp),
+                )
+            }
         }
 
         OpenNoiseSheets(
@@ -266,6 +334,48 @@ private fun OpenNoiseBottomBar(
         )
         NavigationBarItem(selected = activeTab == NavTab.FAVORITES, onClick = { onSelectTab(if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES) }, icon = { Icon(Icons.Rounded.Favorite, "Favorites") }, label = { Text("Saved") }, colors = itemColors)
         NavigationBarItem(selected = activeTab == NavTab.SETTINGS, onClick = { onSelectTab(NavTab.SETTINGS) }, icon = { Icon(Icons.Rounded.Settings, "Settings") }, label = { Text("Settings") }, colors = itemColors)
+    }
+}
+
+@Composable
+private fun OpenNoiseNavRail(
+    activeTab: NavTab,
+    eraFilter: EraFilter,
+    palette: ScreenPalette,
+    onSelectTab: (NavTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = palette.surfaceElevated,
+        border = BorderStroke(1.dp, palette.dividerColor),
+        tonalElevation = 8.dp,
+        shadowElevation = 8.dp,
+        modifier = modifier,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+        ) {
+            val itemColors = NavigationRailItemDefaults.colors(
+                selectedIconColor = palette.primaryText,
+                selectedTextColor = palette.primaryText,
+                indicatorColor = if (palette.isDark) Color(0xFF232A38) else Color(0xFFE2E7F0),
+                unselectedIconColor = palette.secondaryText,
+                unselectedTextColor = palette.secondaryText,
+            )
+            NavigationRailItem(selected = activeTab == NavTab.MAP, onClick = { onSelectTab(NavTab.MAP) }, icon = { Icon(Icons.Rounded.Map, "Map") }, label = { Text("Map") }, colors = itemColors)
+            NavigationRailItem(
+                selected = activeTab == NavTab.ERA,
+                onClick = { onSelectTab(if (activeTab == NavTab.ERA) NavTab.MAP else NavTab.ERA) },
+                icon = { Icon(Icons.Rounded.HourglassBottom, "Era", tint = if (eraFilter != EraFilter.ALL) Color(0xFFFFB74D) else LocalContentColor.current) },
+                label = { Text(if (eraFilter == EraFilter.ALL) "Era" else eraFilter.label) },
+                colors = itemColors,
+            )
+            NavigationRailItem(selected = activeTab == NavTab.FAVORITES, onClick = { onSelectTab(if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES) }, icon = { Icon(Icons.Rounded.Favorite, "Favorites") }, label = { Text("Saved") }, colors = itemColors)
+            NavigationRailItem(selected = activeTab == NavTab.SETTINGS, onClick = { onSelectTab(NavTab.SETTINGS) }, icon = { Icon(Icons.Rounded.Settings, "Settings") }, label = { Text("Settings") }, colors = itemColors)
+        }
     }
 }
 

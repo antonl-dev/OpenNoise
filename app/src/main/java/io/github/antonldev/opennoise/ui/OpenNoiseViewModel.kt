@@ -9,8 +9,11 @@ import io.github.antonldev.opennoise.data.GenreRepository
 import io.github.antonldev.opennoise.data.PreviewRepository
 import io.github.antonldev.opennoise.data.UpdateChecker
 import io.github.antonldev.opennoise.data.UpdateState
+import io.github.antonldev.opennoise.data.WorldGlobeRepository
 import io.github.antonldev.opennoise.model.AppSettings
+import io.github.antonldev.opennoise.model.CountryBorder
 import io.github.antonldev.opennoise.model.EraFilter
+import io.github.antonldev.opennoise.model.GeoGenre
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewSource
@@ -39,6 +42,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val genreRepository = GenreRepository(application)
     private val previewRepository = PreviewRepository()
     private val updateChecker = UpdateChecker()
+    private val globeRepository = WorldGlobeRepository(application)
     private val audioPlayer = AudioPreviewPlayer(application)
 
     val currentVersion: String = runCatching {
@@ -56,6 +60,12 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _lowZoomGenres = MutableStateFlow<List<Genre>>(emptyList())
     val lowZoomGenres: StateFlow<List<Genre>> = _lowZoomGenres.asStateFlow()
+
+    private val _globeCountries = MutableStateFlow<List<CountryBorder>>(emptyList())
+    val globeCountries: StateFlow<List<CountryBorder>> = _globeCountries.asStateFlow()
+
+    private val _geoGenres = MutableStateFlow<List<GeoGenre>>(emptyList())
+    val geoGenres: StateFlow<List<GeoGenre>> = _geoGenres.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -134,6 +144,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             _buckets.value = data.buckets
             _lowZoomGenres.value = data.lowZoomGenres
             applyStartupSelection(data.genres)
+            val globe = globeRepository.loadGlobeData(data.genres)
+            _globeCountries.value = globe.countries
+            _geoGenres.value = globe.geoGenres
         }
     }
 
@@ -209,10 +222,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         fetchAndPlayPreview(genre, waitForFly)
     }
 
-    fun jumpToRandomGenre() {
-        val list = _genres.value
-        if (list.isEmpty()) return
-        selectGenre(list.random(), centerCamera = true)
+    fun jumpToRandomGenre(preferGlobe: Boolean = false) {
+        val target = if (preferGlobe && _geoGenres.value.isNotEmpty()) {
+            _geoGenres.value.random().genre
+        } else {
+            val list = _genres.value
+            if (list.isEmpty()) return
+            list.random()
+        }
+        selectGenre(target, centerCamera = true)
     }
 
     fun togglePlayPause() {
