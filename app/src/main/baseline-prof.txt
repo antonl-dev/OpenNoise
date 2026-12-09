@@ -1,0 +1,33 @@
+# All OpenNoise app classes and hot methods (map rendering, LOD, gestures, audio, UI)
+HSPLio/github/antonldev/opennoise/**;->*(**)
+Lio/github/antonldev/opennoise/**;
+
+# Hot Compose UI draw & layout pipeline
+HSPLandroidx/compose/ui/node/NodeCoordinator;->draw(**)
+HSPLandroidx/compose/ui/node/NodeCoordinator;->drawContainedDrawModifiers(**)
+HSPLandroidx/compose/ui/node/LayoutNodeDrawScope;->drawDirect-eZhPAX0$ui_release(**)
+HSPLandroidx/compose/ui/node/LayoutNodeDrawScope;->draw-eZhPAX0$ui_release(**)
+HSPLandroidx/compose/ui/node/LayoutModifierNodeCoordinator;->performDraw(**)
+HSPLandroidx/compose/ui/node/InnerNodeCoordinator;->performDraw(**)
+HSPLandroidx/compose/ui/node/LayoutNode;->draw$ui_release(**)
+HSPLandroidx/compose/ui/node/OwnerSnapshotObserver;->observeReads$ui_release(**)
+
+# Hot Compose frame clock, dispatcher, recomposer, and snapshot state
+HSPLandroidx/compose/ui/platform/AndroidUiDispatcher$dispatchCallback$1;->doFrame(J)V
+HSPLandroidx/compose/ui/platform/AndroidUiDispatcher$dispatchCallback$1;->run()V
+HSPLandroidx/compose/ui/platform/AndroidUiDispatcher;->performTrampolineDispatch()V
+HSPLandroidx/compose/ui/platform/AndroidUiDispatcher;->performFrameDispatch(J)V
+HSPLandroidx/compose/ui/platform/AndroidUiFrameClock$withFrameNanos$2$callback$1;->doFrame(J)V
+HSPLandroidx/compose/runtime/Recomposer$runRecomposeAndApplyChanges$2;->invokeSuspend$lambda$22(**)
+HSPLandroidx/compose/runtime/snapshots/SnapshotStateObserver;->observeReads(**)
+HSPLandroidx/compose/runtime/snapshots/SnapshotStateObserver$ObservedScopeMap;->observe(**)
+HSPLandroidx/compose/runtime/snapshots/Snapshot$Companion;->observe(**)
+HSPLandroidx/compose/runtime/snapshots/SnapshotKt;->readable(**)
+HSPLandroidx/compose/runtime/SnapshotMutableFloatStateImpl;->getFloatValue()F
+HSPLandroidx/compose/runtime/SnapshotMutableFloatStateImpl;->setFloatValue(F)V
+
+# Hot Coroutines dispatch & continuation resume paths (fling, fly-to, preview loading)
+HSPLkotlinx/coroutines/DispatchedTask;->run()V
+HSPLkotlinx/coroutines/CancellableContinuationImpl;->resumeWith(**)
+HSPLkotlinx/coroutines/CancellableContinuationImpl;->dispatchResume(I)V
+HSPLkotlinx/coroutines/CancellableContinuationImpl;->resumeImpl$kotlinx_coroutines_core(**)

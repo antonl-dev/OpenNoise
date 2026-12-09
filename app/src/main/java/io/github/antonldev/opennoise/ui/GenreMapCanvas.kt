@@ -357,15 +357,18 @@ private fun findTappedGenre(
     textPaint: Paint,
     tapRadiusPx: Float,
 ): Genre? {
+    val curScale = camera.scale
+    val curOffX = camera.offsetX
+    val curOffY = camera.offsetY
     var bestVisible: Genre? = null
     var bestVisibleScore = Float.MAX_VALUE
     for (genre in genres) {
-        val alpha = ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+        val alpha = ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
         if (alpha <= 0.15f) continue
 
-        val dy = abs(genre.y * camera.scale + camera.offsetY - tap.y)
+        val dy = abs(genre.y * curScale + curOffY - tap.y)
         if (dy > tapRadiusPx) continue
-        val dx = abs(genre.x * camera.scale + camera.offsetX - tap.x)
+        val dx = abs(genre.x * curScale + curOffX - tap.x)
         val halfW = (textPaint.measureText(genre.name) / 2f + 22f).coerceAtLeast(tapRadiusPx)
         if (dx <= halfW) {
             val score = hypot(dx * 0.35f, dy)
@@ -387,6 +390,8 @@ private fun DrawScope.drawLowZoomLabels(
     textPaint: Paint,
 ) {
     val curScale = camera.scale
+    val curOffX = camera.offsetX
+    val curOffY = camera.offsetY
     val textSize = (baseTextSizePx * (0.92f + curScale * 0.14f)).coerceIn(42f, 68f)
     textPaint.textSize = textSize
     val baseline = textSize * 0.35f
@@ -396,8 +401,8 @@ private fun DrawScope.drawLowZoomLabels(
         val alpha = ((curScale - g.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
         if (alpha <= 0.04f) break
         if (g == selectedGenre) continue
-        val sx = g.x * curScale + camera.offsetX
-        val sy = g.y * curScale + camera.offsetY
+        val sx = g.x * curScale + curOffX
+        val sy = g.y * curScale + curOffY
         if (sx < -220f || sx > size.width + 220f || sy < -60f || sy > size.height + 60f) continue
         textPaint.color = if (isDark) g.darkColorArgb else g.lightColorArgb
         textPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
@@ -405,8 +410,8 @@ private fun DrawScope.drawLowZoomLabels(
     }
 
     selectedGenre?.let { sel ->
-        val sx = sel.x * curScale + camera.offsetX
-        val sy = sel.y * curScale + camera.offsetY
+        val sx = sel.x * curScale + curOffX
+        val sy = sel.y * curScale + curOffY
         val dotRadius = (14.0f - curScale * 5.0f).coerceIn(4.5f, 13.5f)
         drawCircle(color = Color.White, radius = dotRadius * 1.45f, center = Offset(sx, sy), style = Stroke(width = 4.5f))
     }
@@ -424,10 +429,12 @@ private fun DrawScope.drawGenreBuckets(
     dotMesh: DotMeshBuffer,
 ) {
     val curScale = camera.scale
-    val colStart = ((-240f - camera.offsetX) / curScale / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
-    val colEnd = ((size.width + 240f - camera.offsetX) / curScale / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
-    val rowStart = ((-80f - camera.offsetY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
-    val rowEnd = ((size.height + 80f - camera.offsetY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
+    val curOffX = camera.offsetX
+    val curOffY = camera.offsetY
+    val colStart = ((-240f - curOffX) / curScale / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+    val colEnd = ((size.width + 240f - curOffX) / curScale / GenreRepository.BUCKET_WIDTH).toInt().coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+    val rowStart = ((-80f - curOffY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
+    val rowEnd = ((size.height + 80f - curOffY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
 
     val dotRadius = (13.0f - curScale * 4.5f).coerceIn(4.5f, 12.0f)
     val textSize = (baseTextSizePx * (0.92f + curScale * 0.14f)).coerceIn(42f, 68f)
@@ -440,7 +447,7 @@ private fun DrawScope.drawGenreBuckets(
             for (c in colStart..colEnd) {
                 val bucket = buckets[rowOffset + c]
                 for (i in 0 until bucket.size) {
-                    collectNodeDot(bucket[i], camera, selectedGenre, isDark, dotFadeIn, dotRadius, dotMesh)
+                    collectNodeDot(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, dotFadeIn, dotRadius, dotMesh)
                 }
             }
         }
@@ -467,7 +474,7 @@ private fun DrawScope.drawGenreBuckets(
         for (c in colStart..colEnd) {
             val bucket = buckets[rowOffset + c]
             for (i in 0 until bucket.size) {
-                drawGenreLabel(bucket[i], camera, selectedGenre, isDark, textSize, textPaint)
+                drawGenreLabel(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, textSize, textPaint)
             }
         }
     }
@@ -475,7 +482,9 @@ private fun DrawScope.drawGenreBuckets(
 
 private fun collectNodeDot(
     genre: Genre,
-    camera: MapCameraState,
+    curScale: Float,
+    curOffX: Float,
+    curOffY: Float,
     selectedGenre: Genre?,
     isDark: Boolean,
     dotFadeIn: Float,
@@ -483,13 +492,13 @@ private fun collectNodeDot(
     dotMesh: DotMeshBuffer,
 ) {
     val isSelected = genre == selectedGenre
-    val labelAlpha = if (isSelected) 1f else ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+    val labelAlpha = if (isSelected) 1f else ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
     val baseDotAlpha = if (isSelected) 255f else (1f - labelAlpha) * 235f
     val dotAlpha = (baseDotAlpha * dotFadeIn).toInt().coerceIn(0, 255)
     if (dotAlpha <= 4) return
 
-    val sx = genre.x * camera.scale + camera.offsetX
-    val sy = genre.y * camera.scale + camera.offsetY
+    val sx = genre.x * curScale + curOffX
+    val sy = genre.y * curScale + curOffY
     val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
     val tinted = (dotAlpha shl 24) or (displayColor and 0x00FFFFFF)
     dotMesh.add(sx, sy, dotRadius, tinted)
@@ -497,18 +506,20 @@ private fun collectNodeDot(
 
 private fun DrawScope.drawGenreLabel(
     genre: Genre,
-    camera: MapCameraState,
+    curScale: Float,
+    curOffX: Float,
+    curOffY: Float,
     selectedGenre: Genre?,
     isDark: Boolean,
     textSize: Float,
     textPaint: Paint,
 ) {
     val isSelected = genre == selectedGenre
-    val labelAlpha = if (isSelected) 1f else ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+    val labelAlpha = if (isSelected) 1f else ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
     if (labelAlpha <= 0.04f) return
 
-    val sx = genre.x * camera.scale + camera.offsetX
-    val sy = genre.y * camera.scale + camera.offsetY
+    val sx = genre.x * curScale + curOffX
+    val sy = genre.y * curScale + curOffY
     val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
 
     if (isSelected) {
