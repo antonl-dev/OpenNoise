@@ -140,8 +140,7 @@ private fun GenrePreviewCard(
     var showAppPicker by remember { mutableStateOf(false) }
     var showNearbyDialog by remember { mutableStateOf(false) }
     val pickerClients = installedClients.ifEmpty { MusicClient.entries }
-    val activeClient = defaultClient?.takeIf { it in pickerClients }
-        ?: if (installedClients.size == 1) installedClients.first() else null
+    val activeClient = defaultClient?.takeIf { it in pickerClients } ?: pickerClients.first()
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         ActionChipsRow(
@@ -149,9 +148,7 @@ private fun GenrePreviewCard(
             activeClient = activeClient,
             resolvedPackages = resolvedPackages,
             onCenterGenre = onCenterGenre,
-            onOpenAppClick = {
-                if (activeClient != null) onOpenClient(activeClient) else showAppPicker = true
-            },
+            onOpenAppClick = { onOpenClient(activeClient) },
             onRandomGenre = onRandomGenre,
         )
 
@@ -204,7 +201,7 @@ private fun GenrePreviewCard(
 @Composable
 private fun ActionChipsRow(
     genre: Genre,
-    activeClient: MusicClient?,
+    activeClient: MusicClient,
     resolvedPackages: Map<MusicClient, String?>,
     onCenterGenre: () -> Unit,
     onOpenAppClick: () -> Unit,
@@ -250,11 +247,7 @@ private fun ActionChipsRow(
             modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (activeClient != null) {
-                    AppButtonIcon(icon = rememberAppIcon(resolvedPackages[activeClient] ?: activeClient.packageName))
-                } else {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = "Open in app", tint = onSurface, modifier = Modifier.size(20.dp))
-                }
+                AppButtonIcon(icon = rememberAppIcon(resolvedPackages[activeClient] ?: activeClient.packageName))
             }
         }
         Surface(

@@ -172,7 +172,7 @@ private fun DefaultMusicAppSelector(
             FilterChip(
                 selected = defaultClient == null,
                 onClick = { onSelectDefaultClient(null) },
-                label = { Text("Ask on tap") },
+                label = { Text("Auto") },
             )
             options.forEach { client ->
                 FilterChip(
