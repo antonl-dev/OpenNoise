@@ -1,0 +1,4 @@
+- Interactive 3D Geographic Globe with 176 country outlines, smooth LOD crossfading, 80x zoom, and fly-to navigation
+- Adaptive landscape layout with floating rounded-pill navigation rail and compact corner overlays
+- Centered initial 2D map overview, gentler 2D fly-in easing, and 2D cue for non-geographic genres on the globe
+- Shared CanvasPrimitives helper for 2D and 3D batched dot rendering and fling physics
