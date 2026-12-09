@@ -1,0 +1,3 @@
+- Batched dot rendering with Canvas.drawVertices and isolated graphicsLayer for smoother performance on budget devices
+- Only select and play genres on intentional tap (scrolling, pinching, or stopping a fling no longer switches tracks)
+- Added "Check for Updates" in Settings -> About using GitHub Releases
