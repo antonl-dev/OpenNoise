@@ -1,0 +1,3 @@
+- Compact mini-player bar modeled after EverySound with single default music app button & installed-apps picker
+- ART baseline profile and hoisted camera snapshot reads for smoother map rendering
+- Vibrant HSL Light Mode genre colors, visible selection ring, and elevated action pills
