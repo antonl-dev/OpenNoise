@@ -1,14 +1,11 @@
 package io.github.antonldev.opennoise.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.DecayAnimation
 import androidx.compose.animation.core.FloatDecayAnimationSpec
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.tween
@@ -29,11 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,74 +52,12 @@ import kotlin.math.hypot
 
 private class MapCameraState {
     var scale by mutableFloatStateOf(0.08f)
-    var offsetX by mutableFloatStateOf(-GenreRepository.WORLD_WIDTH * 0.01f)
-    var offsetY by mutableFloatStateOf(-GenreRepository.WORLD_HEIGHT * 0.01f)
+    var offsetX by mutableFloatStateOf(0f)
+    var offsetY by mutableFloatStateOf(0f)
     var canvasSize by mutableStateOf(IntSize.Zero)
+    var hasInitialized by mutableStateOf(false)
     val flyProgress = Animatable(0f)
     var flingJob: Job? = null
-}
-
-private class DotMeshBuffer(maxDots: Int) {
-    private val spriteSize = 32f
-    private val sprite: Bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
-        val c = android.graphics.Canvas(this)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            style = Paint.Style.FILL
-        }
-        c.drawCircle(16f, 16f, 15f, p)
-    }
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        shader = BitmapShader(sprite, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-    }
-    val verts = FloatArray(maxDots * 8)
-    val texs = FloatArray(maxDots * 8) { idx ->
-        when (idx % 8) {
-            2, 4, 6 -> spriteSize
-            else -> 0f
-        }
-    }
-    val colors = IntArray(maxDots * 4)
-    val indices = ShortArray(maxDots * 6) { idx ->
-        val quad = (idx / 6) * 4
-        when (idx % 6) {
-            0 -> quad.toShort()
-            1, 3 -> (quad + 1).toShort()
-            2, 4 -> (quad + 2).toShort()
-            else -> (quad + 3).toShort()
-        }
-    }
-    var dotCount = 0
-
-    init {
-        for (i in 0 until maxDots) {
-            val base = i * 8
-            texs[base] = 0f; texs[base + 1] = 0f
-            texs[base + 2] = spriteSize; texs[base + 3] = 0f
-            texs[base + 4] = 0f; texs[base + 5] = spriteSize
-            texs[base + 6] = spriteSize; texs[base + 7] = spriteSize
-        }
-    }
-
-    fun add(sx: Float, sy: Float, r: Float, argbColor: Int) {
-        val vBase = dotCount * 8
-        if (vBase + 7 >= verts.size) return
-        val x0 = sx - r
-        val y0 = sy - r
-        val x1 = sx + r
-        val y1 = sy + r
-        verts[vBase] = x0; verts[vBase + 1] = y0
-        verts[vBase + 2] = x1; verts[vBase + 3] = y0
-        verts[vBase + 4] = x0; verts[vBase + 5] = y1
-        verts[vBase + 6] = x1; verts[vBase + 7] = y1
-
-        val cBase = dotCount * 4
-        colors[cBase] = argbColor
-        colors[cBase + 1] = argbColor
-        colors[cBase + 2] = argbColor
-        colors[cBase + 3] = argbColor
-        dotCount++
-    }
 }
 
 /**
@@ -176,7 +108,19 @@ fun GenreMapCanvas(
             .fillMaxSize()
             .graphicsLayer()
             .background(if (isDark) Color.Black else Color(0xFFFAFAFC))
-            .onSizeChanged { camera.canvasSize = it }
+            .onSizeChanged { newSize ->
+                camera.canvasSize = newSize
+                if (!camera.hasInitialized && newSize.width > 0 && newSize.height > 0) {
+                    val fitScale = minOf(
+                        newSize.width / GenreRepository.WORLD_WIDTH,
+                        newSize.height / GenreRepository.WORLD_HEIGHT,
+                    ) * 0.92f
+                    camera.scale = fitScale.coerceIn(0.06f, 0.14f)
+                    camera.offsetX = (newSize.width - GenreRepository.WORLD_WIDTH * camera.scale) / 2f
+                    camera.offsetY = (newSize.height - GenreRepository.WORLD_HEIGHT * camera.scale) / 2f
+                    camera.hasInitialized = true
+                }
+            }
             .pointerInput(Unit) {
                 handleMapGestures(camera, scope) { tap ->
                     findTappedGenre(latestGenres, tap, camera, textPaint, tapRadiusPx)?.let {
@@ -235,14 +179,14 @@ private fun FlyToTargetEffect(
         val dist = hypot(target.x - startWorldX, target.y - startWorldY)
         val dipFactor = (dist / 6000f).coerceIn(0f, 1f)
         val midScale = (minOf(startScale, endScale) * (1f - 0.58f * dipFactor)).coerceAtLeast(0.24f)
-        val durationMs = (650 + (dist / 25f).toInt()).coerceIn(650, 1250)
+        val durationMs = (1100 + (dist / 16f).toInt()).coerceIn(1100, 2100)
 
         camera.flyProgress.snapTo(0f)
         camera.flingJob = launch {
             try {
                 camera.flyProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = durationMs, easing = CubicBezierEasing(0.45f, 0f, 0.12f, 1f)),
+                    animationSpec = tween(durationMillis = durationMs, easing = CubicBezierEasing(0.35f, 0f, 0.20f, 1f)),
                 ) {
                     val t = value
                     val inv = 1f - t
@@ -334,19 +278,9 @@ private fun startFling(
     vy: Float,
     decaySpec: FloatDecayAnimationSpec,
 ) {
-    camera.flingJob = scope.launch {
-        val animX = DecayAnimation(decaySpec, camera.offsetX, vx)
-        val animY = DecayAnimation(decaySpec, camera.offsetY, vy)
-        val startNanos = withFrameNanos { it }
-        var finished = false
-        while (!finished) {
-            withFrameNanos { frameNanos ->
-                val elapsed = (frameNanos - startNanos).coerceAtLeast(0L)
-                camera.offsetX = animX.getValueFromNanos(elapsed)
-                camera.offsetY = animY.getValueFromNanos(elapsed)
-                finished = animX.isFinishedFromNanos(elapsed) && animY.isFinishedFromNanos(elapsed)
-            }
-        }
+    camera.flingJob = launchDualDecayFling(scope, camera.offsetX, vx, camera.offsetY, vy, decaySpec) { x, y ->
+        camera.offsetX = x
+        camera.offsetY = y
     }
 }
 
@@ -452,22 +386,7 @@ private fun DrawScope.drawGenreBuckets(
                 }
             }
         }
-        if (dotMesh.dotCount > 0) {
-            drawContext.canvas.nativeCanvas.drawVertices(
-                android.graphics.Canvas.VertexMode.TRIANGLES,
-                dotMesh.dotCount * 8,
-                dotMesh.verts,
-                0,
-                dotMesh.texs,
-                0,
-                dotMesh.colors,
-                0,
-                dotMesh.indices,
-                0,
-                dotMesh.dotCount * 6,
-                dotMesh.paint,
-            )
-        }
+        drawDotMesh(dotMesh)
     }
 
     for (r in rowStart..rowEnd) {
@@ -521,20 +440,23 @@ private fun DrawScope.drawGenreLabel(
 
     val sx = genre.x * curScale + curOffX
     val sy = genre.y * curScale + curOffY
-    val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
-
     if (isSelected) {
-        val textWidth = textPaint.measureText(genre.name)
-        val padX = 28f
-        val padY = 18f
-        val topLeft = Offset(sx - textWidth / 2f - padX, sy - textSize / 2f - padY)
-        val boxSize = Size(textWidth + padX * 2f, textSize + padY * 2f)
-        val pillBg = if (isDark) Color.Black.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.92f)
-        drawRoundRect(color = pillBg, topLeft = topLeft, size = boxSize, cornerRadius = CornerRadius(50f, 50f))
-        drawRoundRect(color = Color(displayColor).copy(alpha = 0.85f), topLeft = topLeft, size = boxSize, cornerRadius = CornerRadius(50f, 50f), style = Stroke(width = 2.5f))
+        drawSelectedGenrePill(
+            genre = genre,
+            sx = sx,
+            sy = sy,
+            textWidth = textPaint.measureText(genre.name),
+            textSize = textSize,
+            isDark = isDark,
+            textPaint = textPaint,
+            padX = 28f,
+            padY = 18f,
+            cornerRadius = 50f,
+        )
+        return
     }
 
-    textPaint.color = displayColor
+    textPaint.color = if (isDark) genre.darkColorArgb else genre.lightColorArgb
     textPaint.alpha = (labelAlpha * 255f).toInt().coerceIn(0, 255)
     drawContext.canvas.nativeCanvas.drawText(genre.name, sx, sy + textSize * 0.35f, textPaint)
 }
