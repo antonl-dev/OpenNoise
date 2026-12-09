@@ -1,0 +1,4 @@
+- Automatic low-end device detection and PerformanceMode setting (Auto / Smooth / Full Quality) with reduced animations and off-thread 2D dot-cloud rendering
+- Optimized 3D Globe rendering with pre-simplified borders, zoomed-out dot thinning, and lazy loading
+- Added 126 missing geographic rules to the 3D Globe (+402 genres including Mongolian, Kazakh, Israeli, Estonian, and more)
+- Fixed ActivityNotFoundException crash when no browser or music app handles external links, and added JVM property-based fuzz tests
