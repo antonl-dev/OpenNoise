@@ -109,6 +109,7 @@ fun OpenNoiseScreen(
     val settings by viewModel.settings.collectAsState()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
     var showHistory by remember { mutableStateOf(false) }
@@ -227,6 +228,8 @@ fun OpenNoiseScreen(
                 viewModel.selectGenre(genre, centerCamera = true)
             },
             onOpenGitHub = { openExternalUrl(context, "https://github.com/antonl-dev/OpenNoise") },
+            onOpenReleaseUrl = { url -> openExternalUrl(context, url) },
+            updateState = updateState,
         )
     }
 }
@@ -408,6 +411,8 @@ private fun OpenNoiseSheets(
     onDismiss: () -> Unit,
     onSelectFavorite: (Genre) -> Unit,
     onOpenGitHub: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
+    updateState: io.github.antonldev.opennoise.data.UpdateState,
 ) {
     if (activeTab == NavTab.FAVORITES) {
         FavoritesSheet(
@@ -433,7 +438,11 @@ private fun OpenNoiseSheets(
             visibleClients = visibleClients,
             onToggleClient = { client -> viewModel.toggleMusicClient(client, visibleClients) },
             onResetClientsAuto = viewModel::resetMusicClientsToAuto,
+            currentVersion = viewModel.currentVersion,
+            updateState = updateState,
+            onCheckForUpdates = viewModel::checkForUpdates,
             onOpenGitHub = onOpenGitHub,
+            onOpenReleaseUrl = onOpenReleaseUrl,
         )
     }
 }

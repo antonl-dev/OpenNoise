@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.antonldev.opennoise.data.UpdateState
 import io.github.antonldev.opennoise.model.AppSettings
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewSource
@@ -51,7 +53,11 @@ fun SettingsSheet(
     visibleClients: List<MusicClient>,
     onToggleClient: (MusicClient) -> Unit,
     onResetClientsAuto: () -> Unit,
+    currentVersion: String,
+    updateState: UpdateState,
+    onCheckForUpdates: () -> Unit,
     onOpenGitHub: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -99,7 +105,14 @@ fun SettingsSheet(
                 onToggleClient = onToggleClient,
             )
             HorizontalDivider(color = dividerColor)
-            AboutSection(secondaryText = secondaryText, onOpenGitHub = onOpenGitHub)
+            AboutSection(
+                currentVersion = currentVersion,
+                updateState = updateState,
+                secondaryText = secondaryText,
+                onCheckForUpdates = onCheckForUpdates,
+                onOpenGitHub = onOpenGitHub,
+                onOpenReleaseUrl = onOpenReleaseUrl,
+            )
         }
     }
 }
@@ -170,17 +183,58 @@ private fun MusicClientsSelector(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutSection(secondaryText: Color, onOpenGitHub: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("OpenNoise v0.5.0 • GPL-3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+private fun AboutSection(
+    currentVersion: String,
+    updateState: UpdateState,
+    secondaryText: Color,
+    onCheckForUpdates: () -> Unit,
+    onOpenGitHub: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("OpenNoise v$currentVersion • GPL-3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
             text = "Inspired by Every Noise at Once. Genre coordinates from EveryNoise-Watch.",
             style = MaterialTheme.typography.bodySmall,
             color = secondaryText,
         )
-        Spacer(modifier = Modifier.height(4.dp))
-        OutlinedButton(onClick = onOpenGitHub) { Text("View Source on GitHub") }
+        Spacer(modifier = Modifier.height(2.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = onOpenGitHub) { Text("View Source on GitHub") }
+            OutlinedButton(onClick = onCheckForUpdates, enabled = updateState !is UpdateState.Checking) {
+                Text(if (updateState is UpdateState.Checking) "Checking..." else "Check for Updates")
+            }
+        }
+        when (updateState) {
+            is UpdateState.UpToDate -> {
+                Text(
+                    text = "You're up to date (v${updateState.currentVersion}).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryText,
+                )
+            }
+            is UpdateState.Available -> {
+                Text(
+                    text = "Update available: v${updateState.latestVersion}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                )
+                Button(onClick = { onOpenReleaseUrl(updateState.releaseUrl) }) {
+                    Text("Download v${updateState.latestVersion}")
+                }
+            }
+            is UpdateState.Error -> {
+                Text(
+                    text = "Couldn't check for updates. Check your connection.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            UpdateState.Idle, UpdateState.Checking -> Unit
+        }
     }
 }
 

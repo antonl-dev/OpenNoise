@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.antonldev.opennoise.audio.AudioPreviewPlayer
 import io.github.antonldev.opennoise.data.GenreRepository
 import io.github.antonldev.opennoise.data.PreviewRepository
+import io.github.antonldev.opennoise.data.UpdateChecker
+import io.github.antonldev.opennoise.data.UpdateState
 import io.github.antonldev.opennoise.model.AppSettings
 import io.github.antonldev.opennoise.model.EraFilter
 import io.github.antonldev.opennoise.model.Genre
@@ -36,7 +38,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val prefs = application.getSharedPreferences("opennoise_prefs", Context.MODE_PRIVATE)
     private val genreRepository = GenreRepository(application)
     private val previewRepository = PreviewRepository()
+    private val updateChecker = UpdateChecker()
     private val audioPlayer = AudioPreviewPlayer(application)
+
+    val currentVersion: String = runCatching {
+        application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "0.5.0"
+    }.getOrDefault("0.5.0")
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private val _genres = MutableStateFlow<List<Genre>>(emptyList())
     val genres: StateFlow<List<Genre>> = _genres.asStateFlow()
@@ -283,6 +293,14 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateShowBackgroundDots(enabled: Boolean) = updateSettings(_settings.value.copy(showBackgroundDots = enabled))
 
     fun updateLargeLabels(enabled: Boolean) = updateSettings(_settings.value.copy(largeLabels = enabled))
+
+    fun checkForUpdates() {
+        if (_updateState.value is UpdateState.Checking) return
+        _updateState.value = UpdateState.Checking
+        viewModelScope.launch {
+            _updateState.value = updateChecker.checkForUpdates(currentVersion)
+        }
+    }
 
     fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
 
