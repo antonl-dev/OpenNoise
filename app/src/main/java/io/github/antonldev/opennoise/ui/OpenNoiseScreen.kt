@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.model.EraFilter
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.PerformanceMode
 
 private enum class NavTab {
     MAP,
@@ -124,6 +125,14 @@ fun OpenNoiseScreen(
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
     var showHistory by remember { mutableStateOf(false) }
     var isGlobeMode by remember { mutableStateOf(false) }
+    val effectiveLowEnd = when (settings.performanceMode) {
+        PerformanceMode.AUTO -> viewModel.isLowEndDevice
+        PerformanceMode.SMOOTH -> true
+        PerformanceMode.FULL -> false
+    }
+    androidx.compose.runtime.LaunchedEffect(isGlobeMode) {
+        if (isGlobeMode) viewModel.ensureGlobeLoaded()
+    }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -160,6 +169,7 @@ fun OpenNoiseScreen(
                     isDark = isDark,
                     showBackgroundDots = settings.showBackgroundDots,
                     largeLabels = settings.largeLabels,
+                    isLowEnd = effectiveLowEnd,
                     onFlyFinished = viewModel::onFlyFinished,
                     onSelectGenre = { genre ->
                         focusManager.clearFocus()
@@ -177,6 +187,7 @@ fun OpenNoiseScreen(
                     isDark = isDark,
                     showBackgroundDots = settings.showBackgroundDots,
                     largeLabels = settings.largeLabels,
+                    isLowEnd = effectiveLowEnd,
                     onFlyFinished = viewModel::onFlyFinished,
                     onSelectGenre = { genre ->
                         focusManager.clearFocus()
@@ -255,6 +266,7 @@ fun OpenNoiseScreen(
                 defaultClient = settings.defaultClient,
                 resolvedPackages = resolvedPackages,
                 isGlobeMode = isGlobeMode,
+                isLowEnd = effectiveLowEnd,
                 onToggleGlobe = {
                     val nextGlobe = !isGlobeMode
                     isGlobeMode = nextGlobe
@@ -552,6 +564,8 @@ private fun OpenNoiseSheets(
             onPreviewSourceChange = viewModel::updatePreviewSource,
             onShowDotsChange = viewModel::updateShowBackgroundDots,
             onLargeLabelsChange = viewModel::updateLargeLabels,
+            isLowEndDetected = viewModel.isLowEndDevice,
+            onPerformanceModeChange = viewModel::updatePerformanceMode,
             installedClients = installedClients,
             onSelectDefaultClient = viewModel::updateDefaultClient,
             currentVersion = viewModel.currentVersion,

@@ -78,6 +78,15 @@ enum class StartupMode(val label: String) {
 }
 
 /**
+ * Rendering/animation quality tier for budget vs. flagship devices.
+ */
+enum class PerformanceMode(val label: String) {
+    AUTO("Auto"),
+    SMOOTH("Smooth (Low-end)"),
+    FULL("Full Quality"),
+}
+
+/**
  * User-configurable app preferences persisted locally.
  */
 data class AppSettings(
@@ -89,4 +98,5 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val startupMode: StartupMode = StartupMode.LAST,
     val defaultClient: MusicClient? = null,
+    val performanceMode: PerformanceMode = PerformanceMode.AUTO,
 )

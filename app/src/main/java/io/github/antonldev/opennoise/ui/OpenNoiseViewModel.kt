@@ -1,7 +1,9 @@
 package io.github.antonldev.opennoise.ui
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.antonldev.opennoise.audio.AudioPreviewPlayer
@@ -16,6 +18,7 @@ import io.github.antonldev.opennoise.model.EraFilter
 import io.github.antonldev.opennoise.model.GeoGenre
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.PerformanceMode
 import io.github.antonldev.opennoise.model.PreviewSource
 import io.github.antonldev.opennoise.model.PreviewTrack
 import io.github.antonldev.opennoise.model.StartupMode
@@ -48,6 +51,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     val currentVersion: String = runCatching {
         application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "0.5.0"
     }.getOrDefault("0.5.0")
+
+    val isLowEndDevice: Boolean = detectLowEndDevice(application)
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -135,6 +140,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var previewJob: Job? = null
     private var nearbyJob: Job? = null
+    private var globeLoadJob: Job? = null
     private var flyDeferred: CompletableDeferred<Unit>? = null
 
     init {
@@ -144,7 +150,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             _buckets.value = data.buckets
             _lowZoomGenres.value = data.lowZoomGenres
             applyStartupSelection(data.genres)
-            val globe = globeRepository.loadGlobeData(data.genres)
+        }
+    }
+
+    fun ensureGlobeLoaded() {
+        if (_globeCountries.value.isNotEmpty() || globeLoadJob?.isActive == true) return
+        val all = _genres.value
+        if (all.isEmpty()) return
+        globeLoadJob = viewModelScope.launch {
+            val globe = globeRepository.loadGlobeData(all)
             _globeCountries.value = globe.countries
             _geoGenres.value = globe.geoGenres
         }
@@ -203,15 +217,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         nearbyJob = viewModelScope.launch {
             val all = _genres.value
             val nearest = withContext(Dispatchers.Default) {
-                all.asSequence()
-                    .filter { it.name != genre.name }
-                    .sortedBy { g ->
-                        val dx = g.x - genre.x
-                        val dy = g.y - genre.y
-                        dx * dx + dy * dy
-                    }
-                    .take(10)
-                    .toList()
+                findNearestGenres(all, genre, count = 10)
             }
             _nearbyGenres.value = nearest
             _selectedGenre.value = genre
@@ -326,6 +332,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateDefaultClient(client: MusicClient?) = updateSettings(_settings.value.copy(defaultClient = client))
 
+    fun updatePerformanceMode(mode: PerformanceMode) = updateSettings(_settings.value.copy(performanceMode = mode))
+
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
         val editor = prefs.edit()
@@ -336,6 +344,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .putString(KEY_ERA_FILTER, updated.eraFilter.name)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
             .putString(KEY_STARTUP_MODE, updated.startupMode.name)
+            .putString(KEY_PERFORMANCE_MODE, updated.performanceMode.name)
         if (updated.defaultClient == null) {
             editor.remove(KEY_DEFAULT_CLIENT)
         } else {
@@ -359,6 +368,8 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             .getOrDefault(StartupMode.LAST)
         val savedClientName = prefs.getString(KEY_DEFAULT_CLIENT, null)
         val savedClient = savedClientName?.let { name -> runCatching { MusicClient.valueOf(name) }.getOrNull() }
+        val perfName = prefs.getString(KEY_PERFORMANCE_MODE, PerformanceMode.AUTO.name)
+        val perf = runCatching { PerformanceMode.valueOf(perfName ?: "") }.getOrDefault(PerformanceMode.AUTO)
         return AppSettings(
             autoPlayOnTap = prefs.getBoolean(KEY_AUTO_PLAY, true),
             previewSource = source,
@@ -368,6 +379,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             themeMode = theme,
             startupMode = startup,
             defaultClient = savedClient,
+            performanceMode = perf,
         )
     }
 
@@ -382,12 +394,48 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         return if (raw.isBlank()) emptyList() else raw.split('\n').filter { it.isNotBlank() }
     }
 
+    private fun findNearestGenres(all: List<Genre>, target: Genre, count: Int): List<Genre> {
+        val best = ArrayList<Genre>(count)
+        val bestDist = FloatArray(count) { Float.MAX_VALUE }
+        for (i in 0 until all.size) {
+            val g = all[i]
+            if (g.name == target.name) continue
+            val dx = g.x - target.x
+            val dy = g.y - target.y
+            val d2 = dx * dx + dy * dy
+            if (best.size == count && d2 >= bestDist[count - 1]) continue
+            var insertAt = best.size
+            while (insertAt > 0 && d2 < bestDist[insertAt - 1]) {
+                if (insertAt < count) {
+                    bestDist[insertAt] = bestDist[insertAt - 1]
+                    if (insertAt == best.size) best.add(best[insertAt - 1]) else best[insertAt] = best[insertAt - 1]
+                }
+                insertAt--
+            }
+            if (insertAt < count) {
+                bestDist[insertAt] = d2
+                if (insertAt == best.size) best.add(g) else best[insertAt] = g
+            }
+        }
+        return best
+    }
+
+    private fun detectLowEndDevice(application: Application): Boolean {
+        if (Build.SUPPORTED_64_BIT_ABIS.isEmpty()) return true
+        val am = application.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        if (am.isLowRamDevice) return true
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        return memInfo.totalMem <= LOW_RAM_THRESHOLD_BYTES
+    }
+
     override fun onCleared() {
         audioPlayer.release()
         super.onCleared()
     }
 
     private companion object {
+        const val LOW_RAM_THRESHOLD_BYTES = 4_200_000_000L
         const val KEY_FAVORITES = "favorite_genres"
         const val KEY_HISTORY = "genre_history"
         const val MAX_HISTORY = 30
@@ -399,5 +447,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_STARTUP_MODE = "startup_mode"
         const val KEY_DEFAULT_CLIENT = "default_client"
+        const val KEY_PERFORMANCE_MODE = "performance_mode"
     }
 }

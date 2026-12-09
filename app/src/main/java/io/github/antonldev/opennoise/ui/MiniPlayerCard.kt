@@ -79,6 +79,7 @@ fun MiniPlayerOverlay(
     defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
     isGlobeMode: Boolean,
+    isLowEnd: Boolean = false,
     onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
@@ -93,7 +94,7 @@ fun MiniPlayerOverlay(
     val isPlaying by viewModel.isPlaying.collectAsState()
     val context = LocalContext.current
 
-    AnimatedVisibility(visible = selectedGenre != null, modifier = modifier) {
+    val content: @Composable () -> Unit = {
         selectedGenre?.let { genre ->
             val isOnGlobe = !isGlobeMode || geoGenres.any { it.genre.name == genre.name }
             GenrePreviewCard(
@@ -127,6 +128,16 @@ fun MiniPlayerOverlay(
                 onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = onOpenClient,
             )
+        }
+    }
+
+    if (isLowEnd) {
+        if (selectedGenre != null) {
+            Box(modifier = modifier) { content() }
+        }
+    } else {
+        AnimatedVisibility(visible = selectedGenre != null, modifier = modifier) {
+            content()
         }
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.data.UpdateState
 import io.github.antonldev.opennoise.model.AppSettings
 import io.github.antonldev.opennoise.model.MusicClient
+import io.github.antonldev.opennoise.model.PerformanceMode
 import io.github.antonldev.opennoise.model.PreviewSource
 import io.github.antonldev.opennoise.model.StartupMode
 import io.github.antonldev.opennoise.model.ThemeMode
@@ -50,6 +51,8 @@ fun SettingsSheet(
     onPreviewSourceChange: (PreviewSource) -> Unit,
     onShowDotsChange: (Boolean) -> Unit,
     onLargeLabelsChange: (Boolean) -> Unit,
+    isLowEndDetected: Boolean,
+    onPerformanceModeChange: (PerformanceMode) -> Unit,
     installedClients: List<MusicClient>,
     onSelectDefaultClient: (MusicClient?) -> Unit,
     currentVersion: String,
@@ -96,6 +99,12 @@ fun SettingsSheet(
                 checked = settings.largeLabels,
                 secondaryText = secondaryText,
                 onCheckedChange = onLargeLabelsChange,
+            )
+            PerformanceModeSelector(
+                selected = settings.performanceMode,
+                isLowEndDetected = isLowEndDetected,
+                secondaryText = secondaryText,
+                onSelect = onPerformanceModeChange,
             )
             DefaultMusicAppSelector(
                 defaultClient = settings.defaultClient,
@@ -152,6 +161,30 @@ private fun PreviewSourceSelector(selected: PreviewSource, onSelect: (PreviewSou
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PreviewSource.entries.forEach { source ->
                 FilterChip(selected = selected == source, onClick = { onSelect(source) }, label = { Text(source.label) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PerformanceModeSelector(
+    selected: PerformanceMode,
+    isLowEndDetected: Boolean,
+    secondaryText: Color,
+    onSelect: (PerformanceMode) -> Unit,
+) {
+    Column {
+        Text("Performance & animations", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(
+            text = if (isLowEndDetected) "Auto detected a budget device (reduced animations)" else "Auto uses full animations on this device",
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryText,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PerformanceMode.entries.forEach { mode ->
+                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
             }
         }
     }
