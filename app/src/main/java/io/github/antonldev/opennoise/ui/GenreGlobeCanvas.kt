@@ -136,8 +136,21 @@ fun GenreGlobeCanvas(
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
     }
-    val borderLines = remember(countries) {
-        val totalPts = countries.sumOf { c -> c.rings.sumOf { it.size / 3 } }
+    val effectiveCountries = remember(countries, isLowEnd) {
+        if (isLowEnd) simplifyCountryBorders(countries) else countries
+    }
+    val upperCountryNames = remember(effectiveCountries) {
+        effectiveCountries.map { it.name.uppercase() }
+    }
+    val sphereColors = remember(isDark) {
+        if (isDark) {
+            listOf(Color(0xFF0A1426), Color(0xFF060B16), Color(0xFF132645))
+        } else {
+            listOf(Color(0xFFF7FAFF), Color(0xFFE5EEF9), Color(0xFFC9D9EE))
+        }
+    }
+    val borderLines = remember(effectiveCountries) {
+        val totalPts = effectiveCountries.sumOf { c -> c.rings.sumOf { it.size / 3 } }
         FloatArray((totalPts * 4).coerceAtLeast(4))
     }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
@@ -164,9 +177,9 @@ fun GenreGlobeCanvas(
             },
     ) {
         val proj = buildProjection(camera, size.width, size.height)
-        drawGlobeSphere(proj, isDark)
-        drawCountryBorders(countries, proj, borderLines, borderPaint, isLowEnd && camera.zoom < 2.5f)
-        drawCountryNames(countries, proj, countryPaint)
+        drawGlobeSphere(proj, isDark, sphereColors)
+        drawCountryBorders(effectiveCountries, proj, borderLines, borderPaint, isLowEnd && camera.zoom < 2.5f)
+        drawCountryNames(effectiveCountries, upperCountryNames, proj, countryPaint)
         drawGeoGenreNodes(
             geoGenres = geoGenres,
             proj = proj,
@@ -242,14 +255,56 @@ private fun buildProjection(camera: GlobeCameraState, width: Float, height: Floa
     )
 }
 
-private fun DrawScope.drawGlobeSphere(proj: GlobeProjection, isDark: Boolean) {
+private fun simplifyCountryBorders(countries: List<CountryBorder>): List<CountryBorder> {
+    // Keep vertices >= ~1.15 degrees apart on the unit sphere (sin(1.15°)^2 ≈ 0.0004f).
+    val minChordSq = 0.0004f
+    return countries.map { country ->
+        val simplifiedRings = country.rings.mapNotNull { ring ->
+            simplifyRing(ring, minChordSq)
+        }
+        country.copy(rings = simplifiedRings)
+    }
+}
+
+private fun simplifyRing(ring: FloatArray, minChordSq: Float): FloatArray? {
+    if (ring.size < 9) return null
+    val kept = FloatArray(ring.size)
+    var out = 0
+    var lastUx = ring[0]
+    var lastUy = ring[1]
+    var lastUz = ring[2]
+    kept[out++] = lastUx
+    kept[out++] = lastUy
+    kept[out++] = lastUz
+    var i = 3
+    while (i + 2 < ring.size - 3) {
+        val ux = ring[i]
+        val uy = ring[i + 1]
+        val uz = ring[i + 2]
+        val dx = ux - lastUx
+        val dy = uy - lastUy
+        val dz = uz - lastUz
+        if (dx * dx + dy * dy + dz * dz >= minChordSq) {
+            kept[out++] = ux
+            kept[out++] = uy
+            kept[out++] = uz
+            lastUx = ux
+            lastUy = uy
+            lastUz = uz
+        }
+        i += 3
+    }
+    val lastIdx = ring.size - 3
+    kept[out++] = ring[lastIdx]
+    kept[out++] = ring[lastIdx + 1]
+    kept[out++] = ring[lastIdx + 2]
+    return if (out >= 9) kept.copyOf(out) else null
+}
+
+private fun DrawScope.drawGlobeSphere(proj: GlobeProjection, isDark: Boolean, sphereColors: List<Color>) {
     val center = Offset(proj.cx, proj.cy)
     val rimBrush = Brush.radialGradient(
-        colors = if (isDark) {
-            listOf(Color(0xFF0A1426), Color(0xFF060B16), Color(0xFF132645))
-        } else {
-            listOf(Color(0xFFF7FAFF), Color(0xFFE5EEF9), Color(0xFFC9D9EE))
-        },
+        colors = sphereColors,
         center = center,
         radius = proj.radius,
     )
@@ -270,7 +325,6 @@ private fun DrawScope.drawCountryBorders(
     decimate: Boolean,
 ) {
     var outIdx = 0
-    val step = if (decimate) 6 else 3
     val minSegDistSq = if (decimate) 36f else 4f
     for (c in 0 until countries.size) {
         val country = countries[c]
@@ -309,7 +363,7 @@ private fun DrawScope.drawCountryBorders(
                 } else {
                     hasPrev = false
                 }
-                i += step
+                i += 3
             }
         }
     }
@@ -320,6 +374,7 @@ private fun DrawScope.drawCountryBorders(
 
 private fun DrawScope.drawCountryNames(
     countries: List<CountryBorder>,
+    upperNames: List<String>,
     proj: GlobeProjection,
     paint: Paint,
 ) {
@@ -349,7 +404,7 @@ private fun DrawScope.drawCountryNames(
         placedX[placedCount] = sx
         placedY[placedCount] = sy
         placedCount++
-        drawContext.canvas.nativeCanvas.drawText(c.name.uppercase(), sx, sy, paint)
+        drawContext.canvas.nativeCanvas.drawText(upperNames[i], sx, sy, paint)
     }
 }
 
@@ -440,15 +495,16 @@ private fun DrawScope.drawGeoGenreNodes(
     if (showDots) {
         dotMesh.dotCount = 0
         val dotRadius = (7.5f + zoom * 2.0f).coerceIn(7f, 13f)
+        val thinDots = isLowEnd && zoom < 2.0f
         for (i in 0 until geoGenres.size) {
             val g = geoGenres[i]
+            val isSelected = i == selectedIdx || g.genre == selectedGenre
+            if (thinDots && !isSelected && g.priority % 2 != 0) continue
             val rz = proj.projectZ(g.ux, g.uy, g.uz)
             if (rz <= 0.04f) continue
             val sx = proj.projectX(g.ux, g.uz)
             val sy = proj.projectY(g.ux, g.uy, g.uz)
             if (sx < -30f || sx > size.width + 30f || sy < -30f || sy > size.height + 30f) continue
-
-            val isSelected = i == selectedIdx || g.genre == selectedGenre
             val fadeOut = if (labelShownFlags[i]) {
                 val lAlpha = if (isSelected) 1f else ((zoom - (1.35f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
                 1f - lAlpha
