@@ -1,6 +1,6 @@
 package io.github.antonldev.opennoise.model
 
-import android.net.Uri
+import java.net.URLEncoder
 
 /**
  * Supported external music streaming apps for deep-linking.
@@ -18,12 +18,12 @@ enum class MusicClient(
     BANDCAMP("Bandcamp", "com.bandcamp.android");
 
     fun appUri(query: String): String? = when (this) {
-        SPOTIFY -> "spotify:search:$query"
+        SPOTIFY -> "spotify:search:${encodeSegment(query)}"
         else -> null
     }
 
     fun webUrl(query: String): String {
-        val encoded = Uri.encode(query)
+        val encoded = encodeSegment(query)
         return when (this) {
             SPOTIFY -> "https://open.spotify.com/search/$encoded"
             YT_MUSIC -> "https://music.youtube.com/search?q=$encoded"
@@ -34,6 +34,9 @@ enum class MusicClient(
             BANDCAMP -> "https://bandcamp.com/search?q=$encoded"
         }
     }
+
+    private fun encodeSegment(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }
 
 /**

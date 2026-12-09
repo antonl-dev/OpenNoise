@@ -1,9 +1,11 @@
 package io.github.antonldev.opennoise.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,5 +112,9 @@ fun openExternalUrl(context: Context, webUrl: String) {
     val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(webIntent)
+    try {
+        context.startActivity(webIntent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "No browser or music app available to open link", Toast.LENGTH_SHORT).show()
+    }
 }
