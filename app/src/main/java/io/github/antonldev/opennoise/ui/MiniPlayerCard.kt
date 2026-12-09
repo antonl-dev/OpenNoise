@@ -108,7 +108,7 @@ fun MiniPlayerOverlay(
                 defaultClient = defaultClient,
                 resolvedPackages = resolvedPackages,
                 onSelectDefaultClient = onSelectDefaultClient,
-                onOpenClient = { client -> onOpenClient(client, genre.name) },
+                onOpenClient = onOpenClient,
             )
         }
     }
@@ -135,12 +135,13 @@ private fun GenrePreviewCard(
     defaultClient: MusicClient?,
     resolvedPackages: Map<MusicClient, String?>,
     onSelectDefaultClient: (MusicClient) -> Unit,
-    onOpenClient: (MusicClient) -> Unit,
+    onOpenClient: (MusicClient, String) -> Unit,
 ) {
     var showAppPicker by remember { mutableStateOf(false) }
     var showNearbyDialog by remember { mutableStateOf(false) }
     val pickerClients = installedClients.ifEmpty { MusicClient.entries }
     val activeClient = defaultClient?.takeIf { it in pickerClients } ?: pickerClients.first()
+    val songQuery = previewTrack?.let { "${it.trackName} ${it.artistName}" } ?: genre.name
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         ActionChipsRow(
@@ -148,7 +149,7 @@ private fun GenrePreviewCard(
             activeClient = activeClient,
             resolvedPackages = resolvedPackages,
             onCenterGenre = onCenterGenre,
-            onOpenAppClick = { onOpenClient(activeClient) },
+            onOpenAppClick = { onOpenClient(activeClient, songQuery) },
             onRandomGenre = onRandomGenre,
         )
 
@@ -161,11 +162,13 @@ private fun GenrePreviewCard(
             isFavorite = isFavorite,
             hasNearby = nearbyGenres.isNotEmpty(),
             hasMultipleClients = pickerClients.size > 1,
+            searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
             onToggleFavorite = onToggleFavorite,
             onPreviousTrack = onPreviousTrack,
             onTogglePlay = onTogglePlay,
             onNextTrack = onNextTrack,
             onShowNearby = { showNearbyDialog = true },
+            onSearchGenre = { onOpenClient(activeClient, genre.name) },
             onSwitchApp = { showAppPicker = true },
             onClose = onClose,
         )
@@ -180,7 +183,7 @@ private fun GenrePreviewCard(
             onPick = { client ->
                 showAppPicker = false
                 onSelectDefaultClient(client)
-                onOpenClient(client)
+                onOpenClient(client, songQuery)
             },
         )
     }
@@ -274,11 +277,13 @@ private fun CompactPlayerCard(
     isFavorite: Boolean,
     hasNearby: Boolean,
     hasMultipleClients: Boolean,
+    searchGenreLabel: String?,
     onToggleFavorite: () -> Unit,
     onPreviousTrack: () -> Unit,
     onTogglePlay: () -> Unit,
     onNextTrack: () -> Unit,
     onShowNearby: () -> Unit,
+    onSearchGenre: () -> Unit,
     onSwitchApp: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -342,8 +347,10 @@ private fun CompactPlayerCard(
                             expanded = showMenu,
                             hasNearby = hasNearby,
                             hasMultipleClients = hasMultipleClients,
+                            searchGenreLabel = searchGenreLabel,
                             onDismiss = { showMenu = false },
                             onShowNearby = { showMenu = false; onShowNearby() },
+                            onSearchGenre = { showMenu = false; onSearchGenre() },
                             onSwitchApp = { showMenu = false; onSwitchApp() },
                             onClose = { showMenu = false; onClose() },
                         )
@@ -413,14 +420,19 @@ private fun PlayerMoreMenu(
     expanded: Boolean,
     hasNearby: Boolean,
     hasMultipleClients: Boolean,
+    searchGenreLabel: String?,
     onDismiss: () -> Unit,
     onShowNearby: () -> Unit,
+    onSearchGenre: () -> Unit,
     onSwitchApp: () -> Unit,
     onClose: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (hasNearby) {
             DropdownMenuItem(text = { Text("Nearby genres") }, onClick = onShowNearby)
+        }
+        if (searchGenreLabel != null) {
+            DropdownMenuItem(text = { Text(searchGenreLabel) }, onClick = onSearchGenre)
         }
         if (hasMultipleClients) {
             DropdownMenuItem(text = { Text("Switch music app") }, onClick = onSwitchApp)
