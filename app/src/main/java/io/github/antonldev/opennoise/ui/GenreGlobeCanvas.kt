@@ -1,7 +1,6 @@
 package io.github.antonldev.opennoise.ui
 
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -93,6 +92,7 @@ fun GenreGlobeCanvas(
     isDark: Boolean,
     showBackgroundDots: Boolean = true,
     largeLabels: Boolean = true,
+    isLowEnd: Boolean = false,
     onFlyFinished: () -> Unit = {},
     onSelectGenre: (Genre) -> Unit,
     modifier: Modifier = Modifier,
@@ -110,13 +110,14 @@ fun GenreGlobeCanvas(
         geoGenres = geoGenres,
         cameraTarget = cameraTarget,
         fallbackGenre = selectedGenre,
+        isLowEnd = isLowEnd,
         onFlyFinished = onFlyFinished,
     )
 
-    val borderPaint = remember(isDark) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val borderPaint = remember(isDark, isLowEnd) {
+        Paint(if (isLowEnd) 0 else Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.2f
+            strokeWidth = if (isLowEnd) 1.5f else 2.2f
             color = if (isDark) 0x557EA6E0 else 0x553A557A
         }
     }
@@ -135,7 +136,10 @@ fun GenreGlobeCanvas(
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
     }
-    val borderPath = remember { Path() }
+    val borderLines = remember(countries) {
+        val totalPts = countries.sumOf { c -> c.rings.sumOf { it.size / 3 } }
+        FloatArray((totalPts * 4).coerceAtLeast(4))
+    }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     val labelShownFlags = remember(geoGenres.size) { BooleanArray(geoGenres.size.coerceAtLeast(1)) }
     val bgColor = if (isDark) Color(0xFF03060E) else Color(0xFFEAF0F8)
@@ -161,7 +165,7 @@ fun GenreGlobeCanvas(
     ) {
         val proj = buildProjection(camera, size.width, size.height)
         drawGlobeSphere(proj, isDark)
-        drawCountryBorders(countries, proj, borderPath, borderPaint)
+        drawCountryBorders(countries, proj, borderLines, borderPaint, isLowEnd && camera.zoom < 2.5f)
         drawCountryNames(countries, proj, countryPaint)
         drawGeoGenreNodes(
             geoGenres = geoGenres,
@@ -169,6 +173,7 @@ fun GenreGlobeCanvas(
             selectedGenre = selectedGenre,
             isDark = isDark,
             showDots = showBackgroundDots,
+            isLowEnd = isLowEnd,
             zoom = camera.zoom,
             labelSizePx = labelSizePx,
             labelPaint = labelPaint,
@@ -184,6 +189,7 @@ private fun GlobeFlyToTargetEffect(
     geoGenres: List<GeoGenre>,
     cameraTarget: OpenNoiseViewModel.CameraTarget?,
     fallbackGenre: Genre?,
+    isLowEnd: Boolean,
     onFlyFinished: () -> Unit,
 ) {
     val targetGenre = cameraTarget?.genre ?: fallbackGenre
@@ -193,8 +199,15 @@ private fun GlobeFlyToTargetEffect(
         val startLon = camera.rotLonDeg
         val startZoom = camera.zoom
         val endZoom = startZoom.coerceIn(5.5f, 12.0f)
-        val deltaLon = normalizeDeg(target.lon - startLon)
         camera.flingJob?.cancel()
+        if (isLowEnd) {
+            camera.rotLatDeg = target.lat.coerceIn(-80f, 80f)
+            camera.rotLonDeg = normalizeDeg(target.lon)
+            camera.zoom = endZoom
+            onFlyFinished()
+            return@LaunchedEffect
+        }
+        val deltaLon = normalizeDeg(target.lon - startLon)
         camera.flyProgress.snapTo(0f)
         camera.flingJob = launch {
             try {
@@ -252,15 +265,21 @@ private fun DrawScope.drawGlobeSphere(proj: GlobeProjection, isDark: Boolean) {
 private fun DrawScope.drawCountryBorders(
     countries: List<CountryBorder>,
     proj: GlobeProjection,
-    path: Path,
+    lineBuf: FloatArray,
     paint: Paint,
+    decimate: Boolean,
 ) {
-    path.rewind()
+    var outIdx = 0
+    val step = if (decimate) 6 else 3
+    val minSegDistSq = if (decimate) 36f else 4f
     for (c in 0 until countries.size) {
         val country = countries[c]
+        if (proj.projectZ(country.centerUx, country.centerUy, country.centerUz) < -0.45f) continue
         for (r in 0 until country.rings.size) {
             val ring = country.rings[r]
-            var drawing = false
+            var hasPrev = false
+            var prevX = 0f
+            var prevY = 0f
             var i = 0
             while (i + 2 < ring.size) {
                 val ux = ring[i]
@@ -270,20 +289,33 @@ private fun DrawScope.drawCountryBorders(
                 if (rz >= 0f) {
                     val sx = proj.projectX(ux, uz)
                     val sy = proj.projectY(ux, uy, uz)
-                    if (!drawing) {
-                        path.moveTo(sx, sy)
-                        drawing = true
+                    if (!hasPrev) {
+                        prevX = sx
+                        prevY = sy
+                        hasPrev = true
                     } else {
-                        path.lineTo(sx, sy)
+                        val dx = sx - prevX
+                        val dy = sy - prevY
+                        if (dx * dx + dy * dy >= minSegDistSq && outIdx + 3 < lineBuf.size) {
+                            lineBuf[outIdx] = prevX
+                            lineBuf[outIdx + 1] = prevY
+                            lineBuf[outIdx + 2] = sx
+                            lineBuf[outIdx + 3] = sy
+                            outIdx += 4
+                            prevX = sx
+                            prevY = sy
+                        }
                     }
                 } else {
-                    drawing = false
+                    hasPrev = false
                 }
-                i += 3
+                i += step
             }
         }
     }
-    drawContext.canvas.nativeCanvas.drawPath(path, paint)
+    if (outIdx >= 4) {
+        drawContext.canvas.nativeCanvas.drawLines(lineBuf, 0, outIdx, paint)
+    }
 }
 
 private fun DrawScope.drawCountryNames(
@@ -327,6 +359,7 @@ private fun DrawScope.drawGeoGenreNodes(
     selectedGenre: Genre?,
     isDark: Boolean,
     showDots: Boolean,
+    isLowEnd: Boolean,
     zoom: Float,
     labelSizePx: Float,
     labelPaint: Paint,
@@ -339,7 +372,11 @@ private fun DrawScope.drawGeoGenreNodes(
     val textSize = (labelSizePx * (0.85f + zoom * 0.05f)).coerceIn(28f, 42f)
     labelPaint.textSize = textSize
     val minGapY = textSize + 18f
-    val maxLabels = if (zoom >= 4.0f) 120 else 48
+    val maxLabels = when {
+        isLowEnd -> 40
+        zoom >= 4.0f -> 120
+        else -> 48
+    }
     val placedIndices = IntArray(maxLabels)
     val placedX = FloatArray(maxLabels)
     val placedY = FloatArray(maxLabels)
