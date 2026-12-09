@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -148,9 +148,11 @@ fun GenreMapCanvas(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val tapRadiusPx = with(density) { 54.dp.toPx() }
+    val tapRadiusPx = with(density) { 28.dp.toPx() }
     val baseTextSizePx = with(density) { (if (largeLabels) 20.dp else 15.dp).toPx() }
     val camera = remember { MapCameraState() }
+    val latestGenres by rememberUpdatedState(genres)
+    val latestOnSelectGenre by rememberUpdatedState(onSelectGenre)
 
     FlyToTargetEffect(camera = camera, cameraTarget = cameraTarget, onFlyFinished = onFlyFinished)
 
@@ -175,11 +177,10 @@ fun GenreMapCanvas(
             .graphicsLayer()
             .background(if (isDark) Color.Black else Color(0xFFFAFAFC))
             .onSizeChanged { camera.canvasSize = it }
-            .pointerInput(Unit) { handleMapGestures(camera, scope) }
-            .pointerInput(genres) {
-                detectTapGestures { tap ->
-                    findTappedGenre(genres, tap, camera, textPaint, tapRadiusPx)?.let {
-                        scope.launch { onSelectGenre(it) }
+            .pointerInput(Unit) {
+                handleMapGestures(camera, scope) { tap ->
+                    findTappedGenre(latestGenres, tap, camera, textPaint, tapRadiusPx)?.let {
+                        latestOnSelectGenre(it)
                     }
                 }
             },
@@ -262,19 +263,32 @@ private fun FlyToTargetEffect(
 private suspend fun PointerInputScope.handleMapGestures(
     camera: MapCameraState,
     scope: CoroutineScope,
+    onTap: (Offset) -> Unit,
 ) {
     val decaySpec = FloatExponentialDecaySpec(frictionMultiplier = 2.0f)
+    val touchSlop = viewConfiguration.touchSlop
     awaitEachGesture {
         val velocityTracker = VelocityTracker()
-        awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val downPos = down.position
+        val wasFlinging = camera.flingJob?.isActive == true
         camera.flingJob?.cancel()
         var wasMultiTouch = false
+        var movedPastSlop = false
 
         do {
             val event = awaitPointerEvent()
             val activePointers = event.changes.count { it.pressed }
             if (activePointers > 1) wasMultiTouch = true
-            applyTransformGesture(camera, event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
+            if (!wasMultiTouch && !movedPastSlop) {
+                val curPos = event.changes.firstOrNull { it.id == down.id }?.position ?: downPos
+                if (hypot(curPos.x - downPos.x, curPos.y - downPos.y) > touchSlop) {
+                    movedPastSlop = true
+                }
+            }
+            if (movedPastSlop || wasMultiTouch) {
+                applyTransformGesture(camera, event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
+            }
             if (!wasMultiTouch && activePointers == 1) {
                 event.changes.firstOrNull { it.pressed && it.positionChanged() }?.let {
                     velocityTracker.addPosition(it.uptimeMillis, it.position)
@@ -282,7 +296,9 @@ private suspend fun PointerInputScope.handleMapGestures(
             }
         } while (event.changes.any { it.pressed })
 
-        if (!wasMultiTouch) {
+        if (!wasMultiTouch && !movedPastSlop && !wasFlinging) {
+            onTap(downPos)
+        } else if (!wasMultiTouch && movedPastSlop) {
             val velocity = velocityTracker.calculateVelocity()
             if (hypot(velocity.x, velocity.y) > 120f) {
                 startFling(camera, scope, velocity.x, velocity.y, decaySpec)
@@ -347,10 +363,11 @@ private fun findTappedGenre(
         val alpha = ((camera.scale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
         if (alpha <= 0.15f) continue
 
-        val dx = abs(genre.x * camera.scale + camera.offsetX - tap.x)
         val dy = abs(genre.y * camera.scale + camera.offsetY - tap.y)
-        val halfW = (textPaint.measureText(genre.name) / 2f + 28f).coerceAtLeast(tapRadiusPx)
-        if (dx <= halfW && dy <= tapRadiusPx) {
+        if (dy > tapRadiusPx) continue
+        val dx = abs(genre.x * camera.scale + camera.offsetX - tap.x)
+        val halfW = (textPaint.measureText(genre.name) / 2f + 22f).coerceAtLeast(tapRadiusPx)
+        if (dx <= halfW) {
             val score = hypot(dx * 0.35f, dy)
             if (score < bestVisibleScore) {
                 bestVisibleScore = score
