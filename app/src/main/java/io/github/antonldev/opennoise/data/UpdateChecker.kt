@@ -46,7 +46,7 @@ class UpdateChecker {
         }.getOrElse { UpdateState.Error }
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
         val latestParts = parseSegments(latest)
         val currentParts = parseSegments(current)
         val len = maxOf(latestParts.size, currentParts.size)
