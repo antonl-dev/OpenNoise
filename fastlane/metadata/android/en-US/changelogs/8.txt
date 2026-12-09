@@ -1,0 +1,2 @@
+- Default the Open in app icon to the first installed music app (Spotify first) instead of requiring manual selection
+- Open the currently playing song + artist by default when tapping the music app icon, with "Search genre in <App>" available in the ⋯ menu
