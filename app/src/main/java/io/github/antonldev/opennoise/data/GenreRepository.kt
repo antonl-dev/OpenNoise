@@ -61,8 +61,8 @@ class GenreRepository(private val context: Context) {
                 x = ((item.x - minX) / spanX) * WORLD_WIDTH,
                 y = WORLD_HEIGHT - ((item.y - minY) / spanY) * WORLD_HEIGHT,
                 colorArgb = item.colorArgb,
-                darkColorArgb = boostDarkColor(item.colorArgb),
-                lightColorArgb = ColorUtils.blendARGB(item.colorArgb, Color.BLACK, 0.22f),
+                darkColorArgb = boostColor(item.colorArgb, minLightness = 0.54f, maxLightness = 0.72f),
+                lightColorArgb = boostColor(item.colorArgb, minLightness = 0.38f, maxLightness = 0.52f),
             )
         }
 
@@ -152,11 +152,11 @@ class GenreRepository(private val context: Context) {
         }
     }
 
-    private fun boostDarkColor(colorArgb: Int): Int {
+    private fun boostColor(colorArgb: Int, minLightness: Float, maxLightness: Float): Int {
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(colorArgb, hsl)
-        hsl[1] = (hsl[1] * 1.25f).coerceIn(0f, 1f)
-        hsl[2] = hsl[2].coerceIn(0.54f, 0.72f)
+        hsl[1] = (hsl[1] * 1.28f).coerceIn(0f, 1f)
+        hsl[2] = hsl[2].coerceIn(minLightness, maxLightness)
         return ColorUtils.HSLToColor(hsl)
     }
 

@@ -413,7 +413,8 @@ private fun DrawScope.drawLowZoomLabels(
         val sx = sel.x * curScale + curOffX
         val sy = sel.y * curScale + curOffY
         val dotRadius = (14.0f - curScale * 5.0f).coerceIn(4.5f, 13.5f)
-        drawCircle(color = Color.White, radius = dotRadius * 1.45f, center = Offset(sx, sy), style = Stroke(width = 4.5f))
+        val ringColor = if (isDark) Color.White else Color(0xFF12151C)
+        drawCircle(color = ringColor, radius = dotRadius * 1.45f, center = Offset(sx, sy), style = Stroke(width = 4.5f))
     }
 }
 

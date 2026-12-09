@@ -222,6 +222,7 @@ private fun ActionChipsRow(
             shape = RoundedCornerShape(50),
             color = pillBg,
             tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
             modifier = Modifier.weight(1f, fill = false).clickable(onClick = onCenterGenre),
         ) {
             Row(
@@ -245,6 +246,7 @@ private fun ActionChipsRow(
             shape = CircleShape,
             color = pillBg,
             tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
             modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -259,6 +261,7 @@ private fun ActionChipsRow(
             shape = CircleShape,
             color = pillBg,
             tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
             modifier = Modifier.size(42.dp).clickable(onClick = onRandomGenre),
         ) {
             Box(contentAlignment = Alignment.Center) {
