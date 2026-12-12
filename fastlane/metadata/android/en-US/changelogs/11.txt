@@ -1,0 +1,2 @@
+- Replaced drawLines with a reused Path for 3D Globe country borders, fixing a 650 ms Mali GPU stall on devices like the Galaxy A13
+- Cached the 3D Globe sphere radial gradient into a 512x512 ImageBitmap on low-end devices (23x faster 3D Globe rendering on Galaxy A13)
