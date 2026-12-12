@@ -25,10 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -149,10 +153,8 @@ fun GenreGlobeCanvas(
             listOf(Color(0xFFF7FAFF), Color(0xFFE5EEF9), Color(0xFFC9D9EE))
         }
     }
-    val borderLines = remember(effectiveCountries) {
-        val totalPts = effectiveCountries.sumOf { c -> c.rings.sumOf { it.size / 3 } }
-        FloatArray((totalPts * 4).coerceAtLeast(4))
-    }
+    val sphereBitmap = remember(isDark) { buildSphereBitmap(isDark) }
+    val borderPath = remember { android.graphics.Path() }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     val labelShownFlags = remember(geoGenres.size) { BooleanArray(geoGenres.size.coerceAtLeast(1)) }
     val bgColor = if (isDark) Color(0xFF03060E) else Color(0xFFEAF0F8)
@@ -177,8 +179,8 @@ fun GenreGlobeCanvas(
             },
     ) {
         val proj = buildProjection(camera, size.width, size.height)
-        drawGlobeSphere(proj, isDark, sphereColors)
-        drawCountryBorders(effectiveCountries, proj, borderLines, borderPaint, isLowEnd && camera.zoom < 2.5f)
+        drawGlobeSphere(proj, isDark, sphereColors, sphereBitmap, isLowEnd)
+        drawCountryBorders(effectiveCountries, proj, borderPath, borderPaint, isLowEnd && camera.zoom < 2.5f)
         drawCountryNames(effectiveCountries, upperCountryNames, proj, countryPaint)
         drawGeoGenreNodes(
             geoGenres = geoGenres,
@@ -301,7 +303,56 @@ private fun simplifyRing(ring: FloatArray, minChordSq: Float): FloatArray? {
     return if (out >= 9) kept.copyOf(out) else null
 }
 
-private fun DrawScope.drawGlobeSphere(proj: GlobeProjection, isDark: Boolean, sphereColors: List<Color>) {
+private fun buildSphereBitmap(isDark: Boolean): ImageBitmap {
+    val dim = 512
+    val bmp = android.graphics.Bitmap.createBitmap(dim, dim, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    val half = dim / 2f
+    val colors = if (isDark) {
+        intArrayOf(0xFF0A1426.toInt(), 0xFF060B16.toInt(), 0xFF132645.toInt())
+    } else {
+        intArrayOf(0xFFF7FAFF.toInt(), 0xFFE5EEF9.toInt(), 0xFFC9D9EE.toInt())
+    }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.RadialGradient(
+            half,
+            half,
+            half - 2f,
+            colors,
+            floatArrayOf(0f, 0.55f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawCircle(half, half, half - 2f, fillPaint)
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+        color = if (isDark) 0x446BA4FF else 0x443B6499
+    }
+    canvas.drawCircle(half, half, half - 2f, strokePaint)
+    return bmp.asImageBitmap()
+}
+
+private fun DrawScope.drawGlobeSphere(
+    proj: GlobeProjection,
+    isDark: Boolean,
+    sphereColors: List<Color>,
+    sphereBitmap: ImageBitmap,
+    isLowEnd: Boolean,
+) {
+    if (isLowEnd) {
+        if (proj.radius > size.maxDimension * 1.6f) {
+            drawRect(color = sphereColors[0])
+            return
+        }
+        val d = (proj.radius * 2f).toInt().coerceAtLeast(2)
+        drawImage(
+            image = sphereBitmap,
+            dstOffset = IntOffset((proj.cx - proj.radius).toInt(), (proj.cy - proj.radius).toInt()),
+            dstSize = IntSize(d, d),
+        )
+        return
+    }
     val center = Offset(proj.cx, proj.cy)
     val rimBrush = Brush.radialGradient(
         colors = sphereColors,
@@ -320,11 +371,12 @@ private fun DrawScope.drawGlobeSphere(proj: GlobeProjection, isDark: Boolean, sp
 private fun DrawScope.drawCountryBorders(
     countries: List<CountryBorder>,
     proj: GlobeProjection,
-    lineBuf: FloatArray,
+    path: android.graphics.Path,
     paint: Paint,
     decimate: Boolean,
 ) {
-    var outIdx = 0
+    path.rewind()
+    var hasSegments = false
     val minSegDistSq = if (decimate) 36f else 4f
     for (c in 0 until countries.size) {
         val country = countries[c]
@@ -344,20 +396,18 @@ private fun DrawScope.drawCountryBorders(
                     val sx = proj.projectX(ux, uz)
                     val sy = proj.projectY(ux, uy, uz)
                     if (!hasPrev) {
+                        path.moveTo(sx, sy)
                         prevX = sx
                         prevY = sy
                         hasPrev = true
                     } else {
                         val dx = sx - prevX
                         val dy = sy - prevY
-                        if (dx * dx + dy * dy >= minSegDistSq && outIdx + 3 < lineBuf.size) {
-                            lineBuf[outIdx] = prevX
-                            lineBuf[outIdx + 1] = prevY
-                            lineBuf[outIdx + 2] = sx
-                            lineBuf[outIdx + 3] = sy
-                            outIdx += 4
+                        if (dx * dx + dy * dy >= minSegDistSq) {
+                            path.lineTo(sx, sy)
                             prevX = sx
                             prevY = sy
+                            hasSegments = true
                         }
                     }
                 } else {
@@ -367,8 +417,8 @@ private fun DrawScope.drawCountryBorders(
             }
         }
     }
-    if (outIdx >= 4) {
-        drawContext.canvas.nativeCanvas.drawLines(lineBuf, 0, outIdx, paint)
+    if (hasSegments) {
+        drawContext.canvas.nativeCanvas.drawPath(path, paint)
     }
 }
 
