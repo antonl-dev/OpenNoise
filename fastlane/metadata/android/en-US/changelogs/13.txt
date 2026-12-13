@@ -1,0 +1,1 @@
+- Silent background update check on app boot with a dismissible prompt when a new version is available
