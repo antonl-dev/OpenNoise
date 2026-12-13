@@ -105,6 +105,7 @@ fun GenreGlobeCanvas(
     val density = LocalDensity.current
     val tapRadiusPx = with(density) { 28.dp.toPx() }
     val labelSizePx = with(density) { (if (largeLabels) 15.dp else 12.dp).toPx() }
+    val dotBasePx = with(density) { 1.6.dp.toPx() }
     val camera = remember { GlobeCameraState() }
     val latestGeoGenres by rememberUpdatedState(geoGenres)
     val latestOnSelect by rememberUpdatedState(onSelectGenre)
@@ -119,7 +120,7 @@ fun GenreGlobeCanvas(
     )
 
     val borderPaint = remember(isDark, isLowEnd) {
-        Paint(if (isLowEnd) 0 else Paint.ANTI_ALIAS_FLAG).apply {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (isLowEnd) 1.5f else 2.2f
             color = if (isDark) 0x557EA6E0 else 0x553A557A
@@ -130,7 +131,7 @@ fun GenreGlobeCanvas(
             textSize = with(density) { 10.dp.toPx() }
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            color = if (isDark) 0x55B8C8E0 else 0x663B4D66
+            color = if (isDark) 0x99B8C8E0.toInt() else 0x883B4D66.toInt()
         }
     }
     val labelPaint = remember(labelSizePx) {
@@ -181,7 +182,6 @@ fun GenreGlobeCanvas(
         val proj = buildProjection(camera, size.width, size.height)
         drawGlobeSphere(proj, isDark, sphereColors, sphereBitmap, isLowEnd)
         drawCountryBorders(effectiveCountries, proj, borderPath, borderPaint, isLowEnd && camera.zoom < 2.5f)
-        drawCountryNames(effectiveCountries, upperCountryNames, proj, countryPaint)
         drawGeoGenreNodes(
             geoGenres = geoGenres,
             proj = proj,
@@ -190,10 +190,12 @@ fun GenreGlobeCanvas(
             showDots = showBackgroundDots,
             isLowEnd = isLowEnd,
             zoom = camera.zoom,
+            dotBasePx = dotBasePx,
             labelSizePx = labelSizePx,
             labelPaint = labelPaint,
             dotMesh = dotMesh,
             labelShownFlags = labelShownFlags,
+            onBeforeLabels = { drawCountryNames(effectiveCountries, upperCountryNames, proj, countryPaint) },
         )
     }
 }
@@ -258,8 +260,8 @@ private fun buildProjection(camera: GlobeCameraState, width: Float, height: Floa
 }
 
 private fun simplifyCountryBorders(countries: List<CountryBorder>): List<CountryBorder> {
-    // Keep vertices >= ~1.15 degrees apart on the unit sphere (sin(1.15°)^2 ≈ 0.0004f).
-    val minChordSq = 0.0004f
+    // Keep vertices >= ~0.22 degrees apart on the unit sphere (sin(0.22°)^2 ≈ 0.000015f).
+    val minChordSq = 0.000015f
     return countries.map { country ->
         val simplifiedRings = country.rings.mapNotNull { ring ->
             simplifyRing(ring, minChordSq)
@@ -377,7 +379,7 @@ private fun DrawScope.drawCountryBorders(
 ) {
     path.rewind()
     var hasSegments = false
-    val minSegDistSq = if (decimate) 36f else 4f
+    val minSegDistSq = if (decimate) 9f else 4f
     for (c in 0 until countries.size) {
         val country = countries[c]
         if (proj.projectZ(country.centerUx, country.centerUy, country.centerUz) < -0.45f) continue
@@ -466,10 +468,12 @@ private fun DrawScope.drawGeoGenreNodes(
     showDots: Boolean,
     isLowEnd: Boolean,
     zoom: Float,
+    dotBasePx: Float,
     labelSizePx: Float,
     labelPaint: Paint,
     dotMesh: DotMeshBuffer,
     labelShownFlags: BooleanArray,
+    onBeforeLabels: () -> Unit = {},
 ) {
     if (geoGenres.isEmpty()) return
     labelShownFlags.fill(false)
@@ -512,12 +516,12 @@ private fun DrawScope.drawGeoGenreNodes(
         }
     }
 
-    if (zoom >= 1.35f) {
+    if (zoom >= 3.0f) {
         for (i in 0 until geoGenres.size) {
             if (placedCount >= maxLabels) break
             if (i == selectedIdx) continue
             val g = geoGenres[i]
-            val minZoom = 1.35f + (g.priority % 4) * 0.45f
+            val minZoom = 3.0f + (g.priority % 4) * 0.45f
             val labelAlpha = ((zoom - minZoom) / 0.65f).coerceIn(0f, 1f)
             if (labelAlpha <= 0.04f) continue
 
@@ -544,7 +548,7 @@ private fun DrawScope.drawGeoGenreNodes(
     // Crossfade dots out as their label fades in (matching 2D map LOD fade).
     if (showDots) {
         dotMesh.dotCount = 0
-        val dotRadius = (7.5f + zoom * 2.0f).coerceIn(7f, 13f)
+        val dotRadius = (dotBasePx + zoom * 0.6f).coerceIn(dotBasePx, dotBasePx * 1.75f)
         val thinDots = isLowEnd && zoom < 2.0f
         for (i in 0 until geoGenres.size) {
             val g = geoGenres[i]
@@ -556,7 +560,7 @@ private fun DrawScope.drawGeoGenreNodes(
             val sy = proj.projectY(g.ux, g.uy, g.uz)
             if (sx < -30f || sx > size.width + 30f || sy < -30f || sy > size.height + 30f) continue
             val fadeOut = if (labelShownFlags[i]) {
-                val lAlpha = if (isSelected) 1f else ((zoom - (1.35f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
+                val lAlpha = if (isSelected) 1f else ((zoom - (3.0f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
                 1f - lAlpha
             } else {
                 1f
@@ -570,6 +574,8 @@ private fun DrawScope.drawGeoGenreNodes(
         }
         drawDotMesh(dotMesh)
     }
+
+    onBeforeLabels()
 
     for (j in 0 until placedCount) {
         val idx = placedIndices[j]
