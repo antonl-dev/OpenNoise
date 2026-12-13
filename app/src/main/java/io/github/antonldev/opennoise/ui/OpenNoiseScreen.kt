@@ -36,8 +36,11 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.TextButton
+import io.github.antonldev.opennoise.data.UpdateState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,6 +124,7 @@ fun OpenNoiseScreen(
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val cameraTarget by viewModel.cameraTarget.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
+    val dismissedUpdateVersion by viewModel.dismissedUpdateVersion.collectAsState()
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
     var showHistory by remember { mutableStateOf(false) }
@@ -317,6 +321,32 @@ fun OpenNoiseScreen(
             onOpenGitHub = { openExternalUrl(context, "https://github.com/antonl-dev/OpenNoise") },
             onOpenReleaseUrl = { url -> openExternalUrl(context, url) },
             updateState = updateState,
+        )
+    }
+
+    val availableUpdate = updateState as? UpdateState.Available
+    if (availableUpdate != null && availableUpdate.latestVersion != dismissedUpdateVersion) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissUpdatePrompt(availableUpdate.latestVersion) },
+            title = { Text("Update available") },
+            text = {
+                Text("OpenNoise v${availableUpdate.latestVersion} is out (you're on v${viewModel.currentVersion}).")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissUpdatePrompt(availableUpdate.latestVersion)
+                        openExternalUrl(context, availableUpdate.releaseUrl)
+                    },
+                ) {
+                    Text("Download")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissUpdatePrompt(availableUpdate.latestVersion) }) {
+                    Text("Later")
+                }
+            },
         )
     }
 }

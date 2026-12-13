@@ -26,6 +26,7 @@ import io.github.antonldev.opennoise.model.ThemeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +57,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _dismissedUpdateVersion = MutableStateFlow(prefs.getString(KEY_DISMISSED_UPDATE, null))
+    val dismissedUpdateVersion: StateFlow<String?> = _dismissedUpdateVersion.asStateFlow()
 
     private val _genres = MutableStateFlow<List<Genre>>(emptyList())
     val genres: StateFlow<List<Genre>> = _genres.asStateFlow()
@@ -150,6 +154,13 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             _buckets.value = data.buckets
             _lowZoomGenres.value = data.lowZoomGenres
             applyStartupSelection(data.genres)
+        }
+        viewModelScope.launch {
+            delay(STARTUP_UPDATE_DELAY_MS)
+            val result = updateChecker.checkForUpdates(currentVersion)
+            if (result is UpdateState.Available) {
+                _updateState.value = result
+            }
         }
     }
 
@@ -326,6 +337,11 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun dismissUpdatePrompt(version: String) {
+        _dismissedUpdateVersion.value = version
+        prefs.edit().putString(KEY_DISMISSED_UPDATE, version).apply()
+    }
+
     fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
 
     fun updateStartupMode(mode: StartupMode) = updateSettings(_settings.value.copy(startupMode = mode))
@@ -436,6 +452,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val LOW_RAM_THRESHOLD_BYTES = 4_200_000_000L
+        const val STARTUP_UPDATE_DELAY_MS = 1500L
         const val KEY_FAVORITES = "favorite_genres"
         const val KEY_HISTORY = "genre_history"
         const val MAX_HISTORY = 30
@@ -448,5 +465,6 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         const val KEY_STARTUP_MODE = "startup_mode"
         const val KEY_DEFAULT_CLIENT = "default_client"
         const val KEY_PERFORMANCE_MODE = "performance_mode"
+        const val KEY_DISMISSED_UPDATE = "dismissed_update_version"
     }
 }
