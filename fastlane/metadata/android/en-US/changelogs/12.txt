@@ -1,0 +1,2 @@
+- Restored anti-aliasing on 3D Globe country borders so Skia uses the fast GPU hairline path renderer (fixing a 105 ms CPU tessellation regression on Redmi 9A)
+- Refined 3D Globe visuals with crisp 1.6 dp starry dots, higher-contrast country names layered above dots, detailed borders (~0.22 deg), and cleaner genre label zoom thresholds
