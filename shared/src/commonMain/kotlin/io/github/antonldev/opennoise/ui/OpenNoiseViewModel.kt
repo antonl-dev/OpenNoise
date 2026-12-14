@@ -1,12 +1,5 @@
 package io.github.antonldev.opennoise.ui
 
-import android.app.ActivityManager
-import android.app.Application
-import android.content.Context
-import android.os.Build
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import io.github.antonldev.opennoise.audio.AudioPreviewPlayer
 import io.github.antonldev.opennoise.data.GenreRepository
 import io.github.antonldev.opennoise.data.PreviewRepository
 import io.github.antonldev.opennoise.data.UpdateChecker
@@ -23,11 +16,16 @@ import io.github.antonldev.opennoise.model.PreviewSource
 import io.github.antonldev.opennoise.model.PreviewTrack
 import io.github.antonldev.opennoise.model.StartupMode
 import io.github.antonldev.opennoise.model.ThemeMode
+import io.github.antonldev.opennoise.platform.PlatformAudioPlayer
+import io.github.antonldev.opennoise.platform.PlatformPreferences
+import io.github.antonldev.opennoise.platform.isLowEndHardware
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,24 +34,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Holds UI state for the interactive genre map, search, nearby genres, favorites, and audio playback.
  */
-class OpenNoiseViewModel(application: Application) : AndroidViewModel(application) {
+class OpenNoiseViewModel(val currentVersion: String = "0.9.0") {
 
-    private val prefs = application.getSharedPreferences("opennoise_prefs", Context.MODE_PRIVATE)
-    private val genreRepository = GenreRepository(application)
+    private val viewModelScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val prefs = PlatformPreferences()
+    private val genreRepository = GenreRepository()
     private val previewRepository = PreviewRepository()
     private val updateChecker = UpdateChecker()
-    private val globeRepository = WorldGlobeRepository(application)
-    private val audioPlayer = AudioPreviewPlayer(application)
+    private val globeRepository = WorldGlobeRepository()
+    private val audioPlayer = PlatformAudioPlayer()
 
-    val currentVersion: String = runCatching {
-        application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "0.5.0"
-    }.getOrDefault("0.5.0")
-
-    val isLowEndDevice: Boolean = detectLowEndDevice(application)
+    val isLowEndDevice: Boolean = isLowEndHardware()
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -82,9 +78,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _showFavorites = MutableStateFlow(false)
     val showFavorites: StateFlow<Boolean> = _showFavorites.asStateFlow()
 
-    private val _favoriteNames = MutableStateFlow(
-        prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
-    )
+    private val _favoriteNames = MutableStateFlow(prefs.getStringSet(KEY_FAVORITES))
     val favoriteNames: StateFlow<Set<String>> = _favoriteNames.asStateFlow()
 
     private val _historyNames = MutableStateFlow(loadHistoryNames())
@@ -207,7 +201,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
             updated.remove(genre.name)
         }
         _favoriteNames.value = updated
-        prefs.edit().putStringSet(KEY_FAVORITES, updated).apply()
+        prefs.putStringSet(KEY_FAVORITES, updated)
     }
 
     fun onFlyFinished() {
@@ -339,7 +333,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissUpdatePrompt(version: String) {
         _dismissedUpdateVersion.value = version
-        prefs.edit().putString(KEY_DISMISSED_UPDATE, version).apply()
+        prefs.putString(KEY_DISMISSED_UPDATE, version)
     }
 
     fun updateThemeMode(mode: ThemeMode) = updateSettings(_settings.value.copy(themeMode = mode))
@@ -352,21 +346,15 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
-        val editor = prefs.edit()
-            .putBoolean(KEY_AUTO_PLAY, updated.autoPlayOnTap)
-            .putString(KEY_PREVIEW_SOURCE, updated.previewSource.name)
-            .putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
-            .putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
-            .putString(KEY_ERA_FILTER, updated.eraFilter.name)
-            .putString(KEY_THEME_MODE, updated.themeMode.name)
-            .putString(KEY_STARTUP_MODE, updated.startupMode.name)
-            .putString(KEY_PERFORMANCE_MODE, updated.performanceMode.name)
-        if (updated.defaultClient == null) {
-            editor.remove(KEY_DEFAULT_CLIENT)
-        } else {
-            editor.putString(KEY_DEFAULT_CLIENT, updated.defaultClient.name)
-        }
-        editor.apply()
+        prefs.putBoolean(KEY_AUTO_PLAY, updated.autoPlayOnTap)
+        prefs.putString(KEY_PREVIEW_SOURCE, updated.previewSource.name)
+        prefs.putBoolean(KEY_SHOW_DOTS, updated.showBackgroundDots)
+        prefs.putBoolean(KEY_LARGE_LABELS, updated.largeLabels)
+        prefs.putString(KEY_ERA_FILTER, updated.eraFilter.name)
+        prefs.putString(KEY_THEME_MODE, updated.themeMode.name)
+        prefs.putString(KEY_STARTUP_MODE, updated.startupMode.name)
+        prefs.putString(KEY_PERFORMANCE_MODE, updated.performanceMode.name)
+        prefs.putString(KEY_DEFAULT_CLIENT, updated.defaultClient?.name)
     }
 
     private fun loadSettings(): AppSettings {
@@ -402,7 +390,7 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
     private fun recordHistory(genreName: String) {
         val updated = listOf(genreName) + _historyNames.value.filter { it != genreName }.take(MAX_HISTORY - 1)
         _historyNames.value = updated
-        prefs.edit().putString(KEY_HISTORY, updated.joinToString("\n")).apply()
+        prefs.putString(KEY_HISTORY, updated.joinToString("\n"))
     }
 
     private fun loadHistoryNames(): List<String> {
@@ -436,18 +424,9 @@ class OpenNoiseViewModel(application: Application) : AndroidViewModel(applicatio
         return best
     }
 
-    private fun detectLowEndDevice(application: Application): Boolean {
-        if (Build.SUPPORTED_64_BIT_ABIS.isEmpty()) return true
-        val am = application.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
-        if (am.isLowRamDevice) return true
-        val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
-        return memInfo.totalMem <= LOW_RAM_THRESHOLD_BYTES
-    }
-
-    override fun onCleared() {
+    fun clear() {
         audioPlayer.release()
-        super.onCleared()
+        viewModelScope.cancel()
     }
 
     private companion object {

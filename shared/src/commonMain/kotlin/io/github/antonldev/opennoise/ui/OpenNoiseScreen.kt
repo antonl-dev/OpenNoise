@@ -1,12 +1,12 @@
 package io.github.antonldev.opennoise.ui
 
-import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -66,8 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +73,9 @@ import io.github.antonldev.opennoise.model.EraFilter
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PerformanceMode
+import io.github.antonldev.opennoise.platform.getInstalledMusicClients
+import io.github.antonldev.opennoise.platform.openExternalUrl
+import io.github.antonldev.opennoise.platform.openInMusicClient
 
 private enum class NavTab {
     MAP,
@@ -137,17 +138,13 @@ fun OpenNoiseScreen(
     androidx.compose.runtime.LaunchedEffect(isGlobeMode) {
         if (isGlobeMode) viewModel.ensureGlobeLoaded()
     }
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val palette = remember(isDark) { buildPalette(isDark) }
+    val installedClients = remember { getInstalledMusicClients() }
 
-    val resolvedPackages = remember(context) { MusicClient.entries.associateWith { resolveClientPackage(context, it) } }
-    val installedClients = remember(resolvedPackages) {
-        MusicClient.entries.filter { resolvedPackages[it] != null }
-    }
-
-    Scaffold(
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight
+        Scaffold(
         containerColor = if (isDark) Color.Black else Color(0xFFFAFAFC),
         bottomBar = {
             if (!isLandscape) {
@@ -268,7 +265,6 @@ fun OpenNoiseScreen(
                 favoriteNames = favoriteNames,
                 installedClients = installedClients,
                 defaultClient = settings.defaultClient,
-                resolvedPackages = resolvedPackages,
                 isGlobeMode = isGlobeMode,
                 isLowEnd = effectiveLowEnd,
                 onToggleGlobe = {
@@ -279,7 +275,7 @@ fun OpenNoiseScreen(
                     }
                 },
                 onSelectDefaultClient = viewModel::updateDefaultClient,
-                onOpenClient = { client, genreName -> openMusicClient(context, client, resolvedPackages[client], genreName) },
+                onOpenClient = { client, genreName -> openInMusicClient(client, genreName) },
                 onRandomGenre = {
                     focusManager.clearFocus()
                     showHistory = false
@@ -304,6 +300,7 @@ fun OpenNoiseScreen(
                 )
             }
         }
+        }
 
         OpenNoiseSheets(
             activeTab = activeTab,
@@ -318,8 +315,8 @@ fun OpenNoiseScreen(
                 activeTab = NavTab.MAP
                 viewModel.selectGenre(genre, centerCamera = true)
             },
-            onOpenGitHub = { openExternalUrl(context, "https://github.com/antonl-dev/OpenNoise") },
-            onOpenReleaseUrl = { url -> openExternalUrl(context, url) },
+            onOpenGitHub = { openExternalUrl("https://github.com/antonl-dev/OpenNoise") },
+            onOpenReleaseUrl = { url -> openExternalUrl(url) },
             updateState = updateState,
         )
     }
@@ -336,7 +333,7 @@ fun OpenNoiseScreen(
                 TextButton(
                     onClick = {
                         viewModel.dismissUpdatePrompt(availableUpdate.latestVersion)
-                        openExternalUrl(context, availableUpdate.releaseUrl)
+                        openExternalUrl(availableUpdate.releaseUrl)
                     },
                 ) {
                     Text("Download")

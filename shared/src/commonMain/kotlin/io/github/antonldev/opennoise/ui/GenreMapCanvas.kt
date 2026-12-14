@@ -1,9 +1,5 @@
 package io.github.antonldev.opennoise.ui
 
-import android.graphics.Bitmap
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FloatDecayAnimationSpec
@@ -29,20 +25,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import io.github.antonldev.opennoise.data.GenreRepository
 import io.github.antonldev.opennoise.model.Genre
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 private class MapCameraState {
     var scale by mutableFloatStateOf(0.08f)
@@ -92,17 +99,16 @@ fun GenreMapCanvas(
 
     FlyToTargetEffect(camera = camera, cameraTarget = cameraTarget, isLowEnd = isLowEnd, onFlyFinished = onFlyFinished)
 
-    val textPaint = remember(baseTextSizePx) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = baseTextSizePx
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-        }
+    val textMeasurer = rememberTextMeasurer()
+    val textCache = remember(baseTextSizePx) { HashMap<String, TextLayoutResult>(256) }
+    val baseStyle = remember(baseTextSizePx, density) {
+        TextStyle(
+            fontSize = with(density) { baseTextSizePx.toSp() },
+            fontFamily = FontFamily.SansSerif,
+        )
     }
-    val bitmapPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-    val dstRect = remember { RectF() }
     val bmpScale = if (isLowEnd) 0.06f else 0.08f
-    val dotCloudBitmap by produceState<Bitmap?>(initialValue = null, genres, isDark, bmpScale) {
+    val dotCloudBitmap by produceState<ImageBitmap?>(initialValue = null, genres, isDark, bmpScale) {
         value = if (genres.isEmpty()) null else withContext(Dispatchers.Default) { buildDotCloudBitmap(genres, isDark, bmpScale) }
     }
     val sortedLowZoom = remember(lowZoomGenres) { lowZoomGenres.sortedBy { it.minScale } }
@@ -128,7 +134,7 @@ fun GenreMapCanvas(
             }
             .pointerInput(Unit) {
                 handleMapGestures(camera, scope) { tap ->
-                    findTappedGenre(latestGenres, tap, camera, textPaint, tapRadiusPx)?.let {
+                    findTappedGenre(latestGenres, tap, camera, textMeasurer, textCache, baseStyle, tapRadiusPx)?.let {
                         latestOnSelectGenre(it)
                     }
                 }
@@ -142,17 +148,19 @@ fun GenreMapCanvas(
         }
         val cloudBmp = dotCloudBitmap
         if (showBackgroundDots && cloudBlend > 0.02f && cloudBmp != null) {
-            bitmapPaint.alpha = (cloudBlend * 255f).toInt().coerceIn(0, 255)
-            dstRect.set(
-                camera.offsetX,
-                camera.offsetY,
-                camera.offsetX + GenreRepository.WORLD_WIDTH * camera.scale,
-                camera.offsetY + GenreRepository.WORLD_HEIGHT * camera.scale,
+            drawImage(
+                image = cloudBmp,
+                dstOffset = IntOffset(camera.offsetX.roundToInt(), camera.offsetY.roundToInt()),
+                dstSize = IntSize(
+                    (GenreRepository.WORLD_WIDTH * camera.scale).roundToInt().coerceAtLeast(1),
+                    (GenreRepository.WORLD_HEIGHT * camera.scale).roundToInt().coerceAtLeast(1),
+                ),
+                alpha = cloudBlend,
+                filterQuality = FilterQuality.Low,
             )
-            drawContext.canvas.nativeCanvas.drawBitmap(cloudBmp, null, dstRect, bitmapPaint)
         }
         if (camera.scale < 0.24f) {
-            drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, baseTextSizePx, textPaint)
+            drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
         } else {
             drawGenreBuckets(
                 buckets = buckets,
@@ -161,8 +169,9 @@ fun GenreMapCanvas(
                 isDark = isDark,
                 drawDots = showBackgroundDots,
                 dotFadeIn = (1f - cloudBlend).coerceIn(0f, 1f),
-                baseTextSizePx = baseTextSizePx,
-                textPaint = textPaint,
+                textMeasurer = textMeasurer,
+                textCache = textCache,
+                baseStyle = baseStyle,
                 dotMesh = dotMesh,
             )
         }
@@ -306,7 +315,9 @@ private fun findTappedGenre(
     genres: List<Genre>,
     tap: Offset,
     camera: MapCameraState,
-    textPaint: Paint,
+    textMeasurer: TextMeasurer,
+    textCache: MutableMap<String, TextLayoutResult>,
+    baseStyle: TextStyle,
     tapRadiusPx: Float,
 ): Genre? {
     val curScale = camera.scale
@@ -321,7 +332,8 @@ private fun findTappedGenre(
         val dy = abs(genre.y * curScale + curOffY - tap.y)
         if (dy > tapRadiusPx) continue
         val dx = abs(genre.x * curScale + curOffX - tap.x)
-        val halfW = (textPaint.measureText(genre.name) / 2f + 22f).coerceAtLeast(tapRadiusPx)
+        val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
+        val halfW = (layout.size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
         if (dx <= halfW) {
             val score = hypot(dx * 0.35f, dy)
             if (score < bestVisibleScore) {
@@ -338,15 +350,13 @@ private fun DrawScope.drawLowZoomLabels(
     camera: MapCameraState,
     selectedGenre: Genre?,
     isDark: Boolean,
-    baseTextSizePx: Float,
-    textPaint: Paint,
+    textMeasurer: TextMeasurer,
+    textCache: MutableMap<String, TextLayoutResult>,
+    baseStyle: TextStyle,
 ) {
     val curScale = camera.scale
     val curOffX = camera.offsetX
     val curOffY = camera.offsetY
-    val textSize = (baseTextSizePx * (0.92f + curScale * 0.14f)).coerceIn(42f, 68f)
-    textPaint.textSize = textSize
-    val baseline = textSize * 0.35f
 
     for (i in 0 until lowZoomGenres.size) {
         val g = lowZoomGenres[i]
@@ -356,9 +366,13 @@ private fun DrawScope.drawLowZoomLabels(
         val sx = g.x * curScale + curOffX
         val sy = g.y * curScale + curOffY
         if (sx < -220f || sx > size.width + 220f || sy < -60f || sy > size.height + 60f) continue
-        textPaint.color = if (isDark) g.darkColorArgb else g.lightColorArgb
-        textPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
-        drawContext.canvas.nativeCanvas.drawText(g.name, sx, sy + baseline, textPaint)
+        val layout = measureCached(textMeasurer, textCache, g.name, baseStyle)
+        val baseColor = Color(if (isDark) g.darkColorArgb else g.lightColorArgb)
+        drawText(
+            textLayoutResult = layout,
+            color = baseColor.copy(alpha = alpha),
+            topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+        )
     }
 
     selectedGenre?.let { sel ->
@@ -377,8 +391,9 @@ private fun DrawScope.drawGenreBuckets(
     isDark: Boolean,
     drawDots: Boolean,
     dotFadeIn: Float,
-    baseTextSizePx: Float,
-    textPaint: Paint,
+    textMeasurer: TextMeasurer,
+    textCache: MutableMap<String, TextLayoutResult>,
+    baseStyle: TextStyle,
     dotMesh: DotMeshBuffer,
 ) {
     val curScale = camera.scale
@@ -390,8 +405,6 @@ private fun DrawScope.drawGenreBuckets(
     val rowEnd = ((size.height + 80f - curOffY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt().coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
 
     val dotRadius = (13.0f - curScale * 4.5f).coerceIn(4.5f, 12.0f)
-    val textSize = (baseTextSizePx * (0.92f + curScale * 0.14f)).coerceIn(42f, 68f)
-    textPaint.textSize = textSize
 
     if (drawDots && dotFadeIn > 0.02f) {
         dotMesh.dotCount = 0
@@ -412,7 +425,7 @@ private fun DrawScope.drawGenreBuckets(
         for (c in colStart..colEnd) {
             val bucket = buckets[rowOffset + c]
             for (i in 0 until bucket.size) {
-                drawGenreLabel(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, textSize, textPaint)
+                drawGenreLabel(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
             }
         }
     }
@@ -449,8 +462,9 @@ private fun DrawScope.drawGenreLabel(
     curOffY: Float,
     selectedGenre: Genre?,
     isDark: Boolean,
-    textSize: Float,
-    textPaint: Paint,
+    textMeasurer: TextMeasurer,
+    textCache: MutableMap<String, TextLayoutResult>,
+    baseStyle: TextStyle,
 ) {
     val isSelected = genre == selectedGenre
     val labelAlpha = if (isSelected) 1f else ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
@@ -458,15 +472,14 @@ private fun DrawScope.drawGenreLabel(
 
     val sx = genre.x * curScale + curOffX
     val sy = genre.y * curScale + curOffY
+    val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
     if (isSelected) {
         drawSelectedGenrePill(
             genre = genre,
             sx = sx,
             sy = sy,
-            textWidth = textPaint.measureText(genre.name),
-            textSize = textSize,
+            layout = layout,
             isDark = isDark,
-            textPaint = textPaint,
             padX = 28f,
             padY = 18f,
             cornerRadius = 50f,
@@ -474,23 +487,28 @@ private fun DrawScope.drawGenreLabel(
         return
     }
 
-    textPaint.color = if (isDark) genre.darkColorArgb else genre.lightColorArgb
-    textPaint.alpha = (labelAlpha * 255f).toInt().coerceIn(0, 255)
-    drawContext.canvas.nativeCanvas.drawText(genre.name, sx, sy + textSize * 0.35f, textPaint)
+    val baseColor = Color(if (isDark) genre.darkColorArgb else genre.lightColorArgb)
+    drawText(
+        textLayoutResult = layout,
+        color = baseColor.copy(alpha = labelAlpha),
+        topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+    )
 }
 
-private fun buildDotCloudBitmap(genres: List<Genre>, isDark: Boolean, bmpScale: Float): Bitmap {
-    val w = (GenreRepository.WORLD_WIDTH * bmpScale).toInt()
-    val h = (GenreRepository.WORLD_HEIGHT * bmpScale).toInt()
-    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bitmap)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+private fun buildDotCloudBitmap(genres: List<Genre>, isDark: Boolean, bmpScale: Float): ImageBitmap {
+    val w = (GenreRepository.WORLD_WIDTH * bmpScale).toInt().coerceAtLeast(1)
+    val h = (GenreRepository.WORLD_HEIGHT * bmpScale).toInt().coerceAtLeast(1)
+    val bitmap = ImageBitmap(w, h)
+    val canvas = Canvas(bitmap)
+    val paint = Paint().apply {
+        isAntiAlias = true
+        style = PaintingStyle.Fill
+    }
     val dotR = 8.5f * (bmpScale / 0.1f)
     for (i in 0 until genres.size) {
         val g = genres[i]
-        paint.color = if (isDark) g.darkColorArgb else g.lightColorArgb
-        paint.alpha = 255
-        canvas.drawCircle(g.x * bmpScale, g.y * bmpScale, dotR, paint)
+        paint.color = Color(if (isDark) g.darkColorArgb else g.lightColorArgb)
+        canvas.drawCircle(Offset(g.x * bmpScale, g.y * bmpScale), dotR, paint)
     }
     return bitmap
 }

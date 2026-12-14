@@ -1,6 +1,6 @@
 package io.github.antonldev.opennoise.model
 
-import java.net.URLEncoder
+import io.github.antonldev.opennoise.platform.urlEncodeComponent
 
 /**
  * Supported external music streaming apps for deep-linking.
@@ -18,12 +18,12 @@ enum class MusicClient(
     BANDCAMP("Bandcamp", "com.bandcamp.android");
 
     fun appUri(query: String): String? = when (this) {
-        SPOTIFY -> "spotify:search:${encodeSegment(query)}"
+        SPOTIFY -> "spotify:search:${urlEncodeComponent(query)}"
         else -> null
     }
 
     fun webUrl(query: String): String {
-        val encoded = encodeSegment(query)
+        val encoded = urlEncodeComponent(query)
         return when (this) {
             SPOTIFY -> "https://open.spotify.com/search/$encoded"
             YT_MUSIC -> "https://music.youtube.com/search?q=$encoded"
@@ -34,9 +34,6 @@ enum class MusicClient(
             BANDCAMP -> "https://bandcamp.com/search?q=$encoded"
         }
     }
-
-    private fun encodeSegment(value: String): String =
-        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }
 
 /**
@@ -50,16 +47,20 @@ enum class PreviewSource(val label: String) {
 }
 
 /**
- * Decade filter for Time Travel preview mode.
+ * Era / decade filter used by the Time Travel tab to scope previews.
  */
-enum class EraFilter(val label: String, val startYear: Int?, val endYear: Int?) {
+enum class EraFilter(
+    val label: String,
+    val startYear: Int?,
+    val endYear: Int?,
+) {
     ALL("All Eras", null, null),
-    Y1970S("70s", 1970, 1979),
-    Y1980S("80s", 1980, 1989),
-    Y1990S("90s", 1990, 1999),
-    Y2000S("2000s", 2000, 2009),
-    Y2010S("2010s", 2010, 2019),
     Y2020S("2020s", 2020, 2029),
+    Y2010S("2010s", 2010, 2019),
+    Y2000S("2000s", 2000, 2009),
+    Y1990S("1990s", 1990, 1999),
+    Y1980S("1980s", 1980, 1989),
+    CLASSIC("Pre-1980", 1900, 1979),
 }
 
 /**
@@ -72,7 +73,7 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
- * Startup behavior when opening OpenNoise.
+ * Initial map camera state on app launch.
  */
 enum class StartupMode(val label: String) {
     OVERVIEW("Overview"),
@@ -81,7 +82,7 @@ enum class StartupMode(val label: String) {
 }
 
 /**
- * Rendering/animation quality tier for budget vs. flagship devices.
+ * Rendering and animation quality tier.
  */
 enum class PerformanceMode(val label: String) {
     AUTO("Auto"),
@@ -90,7 +91,7 @@ enum class PerformanceMode(val label: String) {
 }
 
 /**
- * User-configurable app preferences persisted locally.
+ * User-configurable behavior settings for OpenNoise.
  */
 data class AppSettings(
     val autoPlayOnTap: Boolean = true,
@@ -99,7 +100,7 @@ data class AppSettings(
     val largeLabels: Boolean = true,
     val eraFilter: EraFilter = EraFilter.ALL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val startupMode: StartupMode = StartupMode.LAST,
+    val startupMode: StartupMode = StartupMode.OVERVIEW,
     val defaultClient: MusicClient? = null,
     val performanceMode: PerformanceMode = PerformanceMode.AUTO,
 )

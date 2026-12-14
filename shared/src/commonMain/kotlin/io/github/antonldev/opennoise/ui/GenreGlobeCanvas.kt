@@ -1,7 +1,5 @@
 package io.github.antonldev.opennoise.ui
 
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FloatExponentialDecaySpec
@@ -23,21 +21,32 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.model.CountryBorder
 import io.github.antonldev.opennoise.model.Genre
@@ -119,28 +128,25 @@ fun GenreGlobeCanvas(
         onFlyFinished = onFlyFinished,
     )
 
-    val borderPaint = remember(isDark, isLowEnd) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = if (isLowEnd) 1.5f else 2.2f
-            color = if (isDark) 0x557EA6E0 else 0x553A557A
-        }
+    val borderColor = remember(isDark) { Color(if (isDark) 0x557EA6E0 else 0x553A557A) }
+    val borderStroke = remember(isLowEnd) { Stroke(width = if (isLowEnd) 1.5f else 2.2f) }
+    val countryColor = remember(isDark) { if (isDark) Color(0x99B8C8E0) else Color(0x883B4D66) }
+    val textMeasurer = rememberTextMeasurer()
+    val countryStyle = remember(density) {
+        TextStyle(
+            fontSize = with(density) { 10.dp.toSp() },
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.SansSerif,
+        )
     }
-    val countryPaint = remember(isDark, density) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = with(density) { 10.dp.toPx() }
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            color = if (isDark) 0x99B8C8E0.toInt() else 0x883B4D66.toInt()
-        }
+    val labelStyle = remember(labelSizePx, density) {
+        TextStyle(
+            fontSize = with(density) { labelSizePx.toSp() },
+            fontFamily = FontFamily.SansSerif,
+        )
     }
-    val labelPaint = remember(labelSizePx) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = labelSizePx
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-    }
+    val countryCache = remember { HashMap<String, TextLayoutResult>(256) }
+    val labelCache = remember(labelSizePx) { HashMap<String, TextLayoutResult>(256) }
     val effectiveCountries = remember(countries, isLowEnd) {
         if (isLowEnd) simplifyCountryBorders(countries) else countries
     }
@@ -154,8 +160,8 @@ fun GenreGlobeCanvas(
             listOf(Color(0xFFF7FAFF), Color(0xFFE5EEF9), Color(0xFFC9D9EE))
         }
     }
-    val sphereBitmap = remember(isDark) { buildSphereBitmap(isDark) }
-    val borderPath = remember { android.graphics.Path() }
+    val sphereBitmap = remember(isDark) { buildSphereBitmap(isDark, sphereColors) }
+    val borderPath = remember { Path() }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     val labelShownFlags = remember(geoGenres.size) { BooleanArray(geoGenres.size.coerceAtLeast(1)) }
     val bgColor = if (isDark) Color(0xFF03060E) else Color(0xFFEAF0F8)
@@ -173,7 +179,9 @@ fun GenreGlobeCanvas(
                         camera = camera,
                         width = size.width.toFloat(),
                         height = size.height.toFloat(),
-                        labelPaint = labelPaint,
+                        textMeasurer = textMeasurer,
+                        labelCache = labelCache,
+                        labelStyle = labelStyle,
                         tapRadiusPx = tapRadiusPx,
                     )?.let { latestOnSelect(it.genre) }
                 }
@@ -181,7 +189,7 @@ fun GenreGlobeCanvas(
     ) {
         val proj = buildProjection(camera, size.width, size.height)
         drawGlobeSphere(proj, isDark, sphereColors, sphereBitmap, isLowEnd)
-        drawCountryBorders(effectiveCountries, proj, borderPath, borderPaint, isLowEnd && camera.zoom < 2.5f)
+        drawCountryBorders(effectiveCountries, proj, borderPath, borderColor, borderStroke, isLowEnd && camera.zoom < 2.5f)
         drawGeoGenreNodes(
             geoGenres = geoGenres,
             proj = proj,
@@ -192,10 +200,22 @@ fun GenreGlobeCanvas(
             zoom = camera.zoom,
             dotBasePx = dotBasePx,
             labelSizePx = labelSizePx,
-            labelPaint = labelPaint,
+            textMeasurer = textMeasurer,
+            labelCache = labelCache,
+            labelStyle = labelStyle,
             dotMesh = dotMesh,
             labelShownFlags = labelShownFlags,
-            onBeforeLabels = { drawCountryNames(effectiveCountries, upperCountryNames, proj, countryPaint) },
+            onBeforeLabels = {
+                drawCountryNames(
+                    countries = effectiveCountries,
+                    upperNames = upperCountryNames,
+                    proj = proj,
+                    textMeasurer = textMeasurer,
+                    countryCache = countryCache,
+                    countryStyle = countryStyle,
+                    countryColor = countryColor,
+                )
+            },
         )
     }
 }
@@ -305,34 +325,24 @@ private fun simplifyRing(ring: FloatArray, minChordSq: Float): FloatArray? {
     return if (out >= 9) kept.copyOf(out) else null
 }
 
-private fun buildSphereBitmap(isDark: Boolean): ImageBitmap {
+private fun buildSphereBitmap(isDark: Boolean, sphereColors: List<Color>): ImageBitmap {
     val dim = 512
-    val bmp = android.graphics.Bitmap.createBitmap(dim, dim, android.graphics.Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bmp)
+    val bmp = ImageBitmap(dim, dim)
+    val canvas = Canvas(bmp)
+    val drawScope = CanvasDrawScope()
     val half = dim / 2f
-    val colors = if (isDark) {
-        intArrayOf(0xFF0A1426.toInt(), 0xFF060B16.toInt(), 0xFF132645.toInt())
-    } else {
-        intArrayOf(0xFFF7FAFF.toInt(), 0xFFE5EEF9.toInt(), 0xFFC9D9EE.toInt())
-    }
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = android.graphics.RadialGradient(
-            half,
-            half,
-            half - 2f,
-            colors,
-            floatArrayOf(0f, 0.55f, 1f),
-            android.graphics.Shader.TileMode.CLAMP,
+    val center = Offset(half, half)
+    val radius = half - 2f
+    val strokeColor = if (isDark) Color(0x446BA4FF) else Color(0x443B6499)
+    drawScope.draw(Density(1f), LayoutDirection.Ltr, canvas, Size(dim.toFloat(), dim.toFloat())) {
+        drawCircle(
+            brush = Brush.radialGradient(colors = sphereColors, center = center, radius = radius),
+            radius = radius,
+            center = center,
         )
+        drawCircle(color = strokeColor, radius = radius, center = center, style = Stroke(width = 2.5f))
     }
-    canvas.drawCircle(half, half, half - 2f, fillPaint)
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-        color = if (isDark) 0x446BA4FF else 0x443B6499
-    }
-    canvas.drawCircle(half, half, half - 2f, strokePaint)
-    return bmp.asImageBitmap()
+    return bmp
 }
 
 private fun DrawScope.drawGlobeSphere(
@@ -373,11 +383,12 @@ private fun DrawScope.drawGlobeSphere(
 private fun DrawScope.drawCountryBorders(
     countries: List<CountryBorder>,
     proj: GlobeProjection,
-    path: android.graphics.Path,
-    paint: Paint,
+    path: Path,
+    color: Color,
+    stroke: Stroke,
     decimate: Boolean,
 ) {
-    path.rewind()
+    path.reset()
     var hasSegments = false
     val minSegDistSq = if (decimate) 9f else 4f
     for (c in 0 until countries.size) {
@@ -420,7 +431,7 @@ private fun DrawScope.drawCountryBorders(
         }
     }
     if (hasSegments) {
-        drawContext.canvas.nativeCanvas.drawPath(path, paint)
+        drawPath(path = path, color = color, style = stroke)
     }
 }
 
@@ -428,7 +439,10 @@ private fun DrawScope.drawCountryNames(
     countries: List<CountryBorder>,
     upperNames: List<String>,
     proj: GlobeProjection,
-    paint: Paint,
+    textMeasurer: TextMeasurer,
+    countryCache: MutableMap<String, TextLayoutResult>,
+    countryStyle: TextStyle,
+    countryColor: Color,
 ) {
     val minDistSq = 180f * 180f
     val placedX = FloatArray(countries.size)
@@ -456,7 +470,12 @@ private fun DrawScope.drawCountryNames(
         placedX[placedCount] = sx
         placedY[placedCount] = sy
         placedCount++
-        drawContext.canvas.nativeCanvas.drawText(upperNames[i], sx, sy, paint)
+        val layout = measureCached(textMeasurer, countryCache, upperNames[i], countryStyle)
+        drawText(
+            textLayoutResult = layout,
+            color = countryColor,
+            topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+        )
     }
 }
 
@@ -470,7 +489,9 @@ private fun DrawScope.drawGeoGenreNodes(
     zoom: Float,
     dotBasePx: Float,
     labelSizePx: Float,
-    labelPaint: Paint,
+    textMeasurer: TextMeasurer,
+    labelCache: MutableMap<String, TextLayoutResult>,
+    labelStyle: TextStyle,
     dotMesh: DotMeshBuffer,
     labelShownFlags: BooleanArray,
     onBeforeLabels: () -> Unit = {},
@@ -478,9 +499,7 @@ private fun DrawScope.drawGeoGenreNodes(
     if (geoGenres.isEmpty()) return
     labelShownFlags.fill(false)
 
-    val textSize = (labelSizePx * (0.85f + zoom * 0.05f)).coerceIn(28f, 42f)
-    labelPaint.textSize = textSize
-    val minGapY = textSize + 18f
+    val minGapY = labelSizePx + 18f
     val maxLabels = when {
         isLowEnd -> 40
         zoom >= 4.0f -> 120
@@ -503,12 +522,13 @@ private fun DrawScope.drawGeoGenreNodes(
             if (rz > 0.25f) {
                 val sx = proj.projectX(g.ux, g.uz)
                 val sy = proj.projectY(g.ux, g.uy, g.uz)
+                val layout = measureCached(textMeasurer, labelCache, sel.name, labelStyle)
                 labelShownFlags[idx] = true
                 selectedIdx = idx
                 placedIndices[0] = idx
                 placedX[0] = sx
                 placedY[0] = sy
-                placedHalfW[0] = labelPaint.measureText(sel.name) / 2f + 26f
+                placedHalfW[0] = layout.size.width / 2f + 26f
                 placedRz[0] = rz
                 placedAlpha[0] = 1f
                 placedCount = 1
@@ -531,7 +551,7 @@ private fun DrawScope.drawGeoGenreNodes(
             val sy = proj.projectY(g.ux, g.uy, g.uz)
             if (sx < -80f || sx > size.width + 80f || sy < 80f || sy > size.height - 80f) continue
 
-            val halfW = labelPaint.measureText(g.genre.name) / 2f + 16f
+            val halfW = measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).size.width / 2f + 16f
             if (overlapsPlacedLabel(sx, sy, halfW, minGapY, placedX, placedY, placedHalfW, placedCount)) continue
 
             labelShownFlags[i] = true
@@ -582,23 +602,26 @@ private fun DrawScope.drawGeoGenreNodes(
         val g = geoGenres[idx]
         val sx = placedX[j]
         val sy = placedY[j]
+        val layout = measureCached(textMeasurer, labelCache, g.genre.name, labelStyle)
         if (idx == selectedIdx) {
             drawSelectedGenrePill(
                 genre = g.genre,
                 sx = sx,
                 sy = sy,
-                textWidth = (placedHalfW[j] - 26f) * 2f,
-                textSize = textSize,
+                layout = layout,
                 isDark = isDark,
-                textPaint = labelPaint,
                 padX = 22f,
                 padY = 14f,
                 cornerRadius = 40f,
             )
         } else {
-            labelPaint.color = if (isDark) g.genre.darkColorArgb else g.genre.lightColorArgb
-            labelPaint.alpha = (placedRz[j] * 240f * placedAlpha[j]).toInt().coerceIn(0, 245)
-            drawContext.canvas.nativeCanvas.drawText(g.genre.name, sx, sy + textSize * 0.35f, labelPaint)
+            val baseColor = Color(if (isDark) g.genre.darkColorArgb else g.genre.lightColorArgb)
+            val alpha = (placedRz[j] * 0.94f * placedAlpha[j]).coerceIn(0f, 0.96f)
+            drawText(
+                textLayoutResult = layout,
+                color = baseColor.copy(alpha = alpha),
+                topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+            )
         }
     }
 }
@@ -691,7 +714,9 @@ private fun findTappedGeoGenre(
     camera: GlobeCameraState,
     width: Float,
     height: Float,
-    labelPaint: Paint,
+    textMeasurer: TextMeasurer,
+    labelCache: MutableMap<String, TextLayoutResult>,
+    labelStyle: TextStyle,
     tapRadiusPx: Float,
 ): GeoGenre? {
     val proj = buildProjection(camera, width, height)
@@ -710,10 +735,10 @@ private fun findTappedGeoGenre(
         if (dy > tapRadiusPx) continue
         val dx = abs(proj.projectX(g.ux, g.uz) - tap.x)
 
-        if (zoom >= 1.35f && rz > 0.28f) {
-            val lAlpha = ((zoom - (1.35f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
+        if (zoom >= 3.0f && rz > 0.28f) {
+            val lAlpha = ((zoom - (3.0f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
             if (lAlpha > 0.15f) {
-                val halfW = (labelPaint.measureText(g.genre.name) / 2f + 22f).coerceAtLeast(tapRadiusPx)
+                val halfW = (measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
                 if (dx <= halfW) {
                     val score = hypot(dx * 0.35f, dy)
                     if (score < bestLabelScore) {

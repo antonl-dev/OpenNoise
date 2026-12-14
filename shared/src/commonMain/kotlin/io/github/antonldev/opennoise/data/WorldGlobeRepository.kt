@@ -1,14 +1,12 @@
 package io.github.antonldev.opennoise.data
 
-import android.content.Context
 import io.github.antonldev.opennoise.model.CountryBorder
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.GeoGenre
 import io.github.antonldev.opennoise.model.WorldGlobeData
+import io.github.antonldev.opennoise.platform.loadBundledAssetLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -25,7 +23,7 @@ private data class GeoRule(
  * Loads simplified Natural Earth country borders and maps geographic/regional genres
  * onto 3D unit-sphere coordinates.
  */
-class WorldGlobeRepository(private val context: Context) {
+class WorldGlobeRepository {
 
     suspend fun loadGlobeData(genres: List<Genre>): WorldGlobeData = withContext(Dispatchers.Default) {
         val countries = loadCountries()
@@ -35,22 +33,16 @@ class WorldGlobeRepository(private val context: Context) {
 
     private fun loadCountries(): List<CountryBorder> {
         val list = mutableListOf<CountryBorder>()
-        context.assets.open("world_borders.txt").use { stream ->
-            BufferedReader(InputStreamReader(stream)).use { reader ->
-                var line = reader.readLine()
-                while (line != null) {
-                    parseCountryLine(line)?.let { list.add(it) }
-                    line = reader.readLine()
-                }
-            }
+        for (line in loadBundledAssetLines("world_borders.txt")) {
+            if (line.isNotBlank()) parseCountryLine(line)?.let { list.add(it) }
         }
         return list
     }
 
-    internal companion object {
+    companion object {
         const val DEG_TO_RAD = (PI / 180.0).toFloat()
 
-        internal fun parseCountryLine(line: String): CountryBorder? {
+        fun parseCountryLine(line: String): CountryBorder? {
             val parts = line.split('|')
             if (parts.size < 4) return null
             val name = parts[0]
@@ -85,7 +77,7 @@ class WorldGlobeRepository(private val context: Context) {
             return if (rings.isEmpty()) null else CountryBorder(name, cx, cy, cz, rings)
         }
 
-        internal fun mapGenresToGlobe(genres: List<Genre>): List<GeoGenre> {
+        fun mapGenresToGlobe(genres: List<Genre>): List<GeoGenre> {
             val result = ArrayList<GeoGenre>(genres.size / 3)
             for (i in 0 until genres.size) {
                 val g = genres[i]

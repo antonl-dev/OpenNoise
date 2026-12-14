@@ -1,7 +1,5 @@
 package io.github.antonldev.opennoise.ui
 
-import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -56,19 +54,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewTrack
+import io.github.antonldev.opennoise.platform.ClientIcon
+import io.github.antonldev.opennoise.platform.fetchArtworkImageBitmap
+import io.github.antonldev.opennoise.platform.showShortMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 
 @Composable
 fun MiniPlayerOverlay(
@@ -77,7 +74,6 @@ fun MiniPlayerOverlay(
     favoriteNames: Set<String>,
     installedClients: List<MusicClient>,
     defaultClient: MusicClient?,
-    resolvedPackages: Map<MusicClient, String?>,
     isGlobeMode: Boolean,
     isLowEnd: Boolean = false,
     onToggleGlobe: () -> Unit,
@@ -92,7 +88,6 @@ fun MiniPlayerOverlay(
     val previewTracks by viewModel.previewTracks.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
-    val context = LocalContext.current
 
     val content: @Composable () -> Unit = {
         selectedGenre?.let { genre ->
@@ -110,7 +105,7 @@ fun MiniPlayerOverlay(
                     if (isOnGlobe) {
                         viewModel.centerOnGenre(genre)
                     } else {
-                        Toast.makeText(context, "${genre.name} is only on the 2D map", Toast.LENGTH_SHORT).show()
+                        showShortMessage("${genre.name} is only on the 2D map")
                     }
                 },
                 onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
@@ -121,7 +116,6 @@ fun MiniPlayerOverlay(
                 onRandomGenre = onRandomGenre,
                 installedClients = installedClients,
                 defaultClient = defaultClient,
-                resolvedPackages = resolvedPackages,
                 isGlobeMode = isGlobeMode,
                 isOnGlobe = isOnGlobe,
                 onToggleGlobe = onToggleGlobe,
@@ -161,7 +155,6 @@ private fun GenrePreviewCard(
     onRandomGenre: () -> Unit,
     installedClients: List<MusicClient>,
     defaultClient: MusicClient?,
-    resolvedPackages: Map<MusicClient, String?>,
     isGlobeMode: Boolean,
     isOnGlobe: Boolean,
     onToggleGlobe: () -> Unit,
@@ -178,7 +171,6 @@ private fun GenrePreviewCard(
         ActionChipsRow(
             genre = genre,
             activeClient = activeClient,
-            resolvedPackages = resolvedPackages,
             isGlobeMode = isGlobeMode,
             isOnGlobe = isOnGlobe,
             onToggleGlobe = onToggleGlobe,
@@ -212,7 +204,6 @@ private fun GenrePreviewCard(
         MusicAppPickerDialog(
             clients = pickerClients,
             hasInstalled = installedClients.isNotEmpty(),
-            resolvedPackages = resolvedPackages,
             onDismiss = { showAppPicker = false },
             onPick = { client ->
                 showAppPicker = false
@@ -239,7 +230,6 @@ private fun GenrePreviewCard(
 private fun ActionChipsRow(
     genre: Genre,
     activeClient: MusicClient,
-    resolvedPackages: Map<MusicClient, String?>,
     isGlobeMode: Boolean,
     isOnGlobe: Boolean,
     onToggleGlobe: () -> Unit,
@@ -307,7 +297,7 @@ private fun ActionChipsRow(
             modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                AppButtonIcon(icon = rememberAppIcon(resolvedPackages[activeClient] ?: activeClient.packageName))
+                ClientIcon(client = activeClient, modifier = Modifier.size(22.dp))
             }
         }
         Surface(
@@ -536,7 +526,6 @@ private fun NearbyGenresDialog(
 private fun MusicAppPickerDialog(
     clients: List<MusicClient>,
     hasInstalled: Boolean,
-    resolvedPackages: Map<MusicClient, String?>,
     onDismiss: () -> Unit,
     onPick: (MusicClient) -> Unit,
 ) {
@@ -552,7 +541,6 @@ private fun MusicAppPickerDialog(
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
                 clients.forEach { client ->
-                    val icon = rememberAppIcon(resolvedPackages[client] ?: client.packageName)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -561,7 +549,7 @@ private fun MusicAppPickerDialog(
                             .clickable { onPick(client) }
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                     ) {
-                        AppButtonIcon(icon = icon)
+                        ClientIcon(client = client, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(client.label, style = MaterialTheme.typography.bodyLarge)
                     }
@@ -574,7 +562,7 @@ private fun MusicAppPickerDialog(
     )
 }
 
-private val artworkCache = ConcurrentHashMap<String, ImageBitmap>()
+private val artworkCache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
 private fun rememberArtworkBitmap(url: String?): ImageBitmap? {
@@ -584,8 +572,8 @@ private fun rememberArtworkBitmap(url: String?): ImageBitmap? {
             bitmap = url?.let { artworkCache[it] }
             return@LaunchedEffect
         }
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching { URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+        val loaded = withContext(Dispatchers.Default) {
+            fetchArtworkImageBitmap(url)
         }
         if (loaded != null) {
             artworkCache[url] = loaded

@@ -1,53 +1,45 @@
 package io.github.antonldev.opennoise.data
 
-import android.content.Context
-import android.graphics.Color
-import androidx.core.graphics.ColorUtils
 import io.github.antonldev.opennoise.model.Genre
+import io.github.antonldev.opennoise.platform.loadBundledAssetLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Loads the bundled Every Noise genre dataset, assigns stable world-space LOD zoom thresholds
- * so labels never flicker while panning, and builds a spatial grid index for 120fps culling.
+ * so labels never flicker while panning, and builds a spatial grid index for high-FPS culling.
  */
-class GenreRepository(private val context: Context) {
+class GenreRepository {
 
-    suspend fun loadGenres(): GenreMapData = withContext(Dispatchers.IO) {
+    suspend fun loadGenres(): GenreMapData = withContext(Dispatchers.Default) {
         val raw = mutableListOf<RawGenre>()
         var minX = Float.MAX_VALUE
-        var maxX = Float.MIN_VALUE
+        var maxX = -Float.MAX_VALUE
         var minY = Float.MAX_VALUE
-        var maxY = Float.MIN_VALUE
+        var maxY = -Float.MAX_VALUE
 
-        context.assets.open("genres.csv").use { input ->
-            BufferedReader(InputStreamReader(input)).use { reader ->
-                reader.readLine() // header
-                var line = reader.readLine()
-                while (line != null) {
-                    val lastComma = line.lastIndexOf(',')
-                    val secondLastComma = if (lastComma > 0) line.lastIndexOf(',', lastComma - 1) else -1
-                    val thirdLastComma = if (secondLastComma > 0) line.lastIndexOf(',', secondLastComma - 1) else -1
+        val lines = loadBundledAssetLines("genres.csv")
+        for (idx in 1 until lines.size) {
+            val line = lines[idx]
+            val lastComma = line.lastIndexOf(',')
+            val secondLastComma = if (lastComma > 0) line.lastIndexOf(',', lastComma - 1) else -1
+            val thirdLastComma = if (secondLastComma > 0) line.lastIndexOf(',', secondLastComma - 1) else -1
 
-                    if (thirdLastComma > 0) {
-                        val name = line.substring(0, thirdLastComma).trim().removeSurrounding("\"")
-                        val x = line.substring(thirdLastComma + 1, secondLastComma).toFloatOrNull()
-                        val y = line.substring(secondLastComma + 1, lastComma).toFloatOrNull()
-                        val hex = line.substring(lastComma + 1).trim()
-                        val color = runCatching { Color.parseColor(hex) }.getOrDefault(0xFF88CCFF.toInt())
+            if (thirdLastComma > 0) {
+                val name = line.substring(0, thirdLastComma).trim().removeSurrounding("\"")
+                val x = line.substring(thirdLastComma + 1, secondLastComma).toFloatOrNull()
+                val y = line.substring(secondLastComma + 1, lastComma).toFloatOrNull()
+                val hex = line.substring(lastComma + 1).trim()
+                val color = parseHexColor(hex)
 
-                        if (x != null && y != null && name.isNotEmpty()) {
-                            if (x < minX) minX = x
-                            if (x > maxX) maxX = x
-                            if (y < minY) minY = y
-                            if (y > maxY) maxY = y
-                            raw.add(RawGenre(name, x, y, color))
-                        }
-                    }
-                    line = reader.readLine()
+                if (x != null && y != null && x.isFinite() && y.isFinite() && name.isNotEmpty()) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                    raw.add(RawGenre(name, x, y, color))
                 }
             }
         }
@@ -72,18 +64,21 @@ class GenreRepository(private val context: Context) {
         GenreMapData(genres = withLod, buckets = buckets, lowZoomGenres = lowZoomGenres)
     }
 
-    /**
-     * Assigns each genre a fixed `minScale` using greedy world-space bounding-box placement
-     * across zoom tiers. Because `minScale` is fixed in world space, panning never causes
-     * labels to pop in/out or flip-flop.
-     */
+    private fun parseHexColor(hex: String): Int {
+        val clean = hex.removePrefix("#")
+        return when (clean.length) {
+            6 -> (0xFF000000L or (clean.toLongOrNull(16) ?: 0x88CCFFL)).toInt()
+            8 -> (clean.toLongOrNull(16) ?: 0xFF88CCFFL).toInt()
+            else -> 0xFF88CCFF.toInt()
+        }
+    }
+
     private fun assignWorldSpaceLod(genres: List<Genre>): List<Genre> {
         val count = genres.size
         val minScales = FloatArray(count) { 3.2f }
         val halfWidthsPx = FloatArray(count) { i -> genres[i].name.length * 14.5f + 28f }
         val halfHeightPx = 34f
 
-        // Spatial hash of already-placed labels for fast O(1) neighbor checks
         val grid = LodGrid(genres, halfWidthsPx, halfHeightPx)
         val tiers = floatArrayOf(0.28f, 0.45f, 0.68f, 0.95f, 1.30f, 1.75f, 2.35f)
         for (tierScale in tiers) {
@@ -153,11 +148,39 @@ class GenreRepository(private val context: Context) {
     }
 
     private fun boostColor(colorArgb: Int, minLightness: Float, maxLightness: Float): Int {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(colorArgb, hsl)
-        hsl[1] = (hsl[1] * 1.28f).coerceIn(0f, 1f)
-        hsl[2] = hsl[2].coerceIn(minLightness, maxLightness)
-        return ColorUtils.HSLToColor(hsl)
+        val r = ((colorArgb ushr 16) and 0xFF) / 255f
+        val g = ((colorArgb ushr 8) and 0xFF) / 255f
+        val b = (colorArgb and 0xFF) / 255f
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val d = max - min
+        val l = (max + min) / 2f
+        val s = if (d == 0f) 0f else d / (1f - abs(2f * l - 1f))
+        val h = when {
+            d == 0f -> 0f
+            max == r -> ((g - b) / d + (if (g < b) 6f else 0f)) * 60f
+            max == g -> ((b - r) / d + 2f) * 60f
+            else -> ((r - g) / d + 4f) * 60f
+        }
+        return hslToArgb(h, (s * 1.28f).coerceIn(0f, 1f), l.coerceIn(minLightness, maxLightness))
+    }
+
+    private fun hslToArgb(h: Float, s: Float, l: Float): Int {
+        val c = (1f - abs(2f * l - 1f)) * s
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (r1, g1, b1) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((r1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((g1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun buildSpatialBuckets(genres: List<Genre>): Array<List<Genre>> {
