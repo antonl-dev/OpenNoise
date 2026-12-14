@@ -21,7 +21,6 @@ import org.jetbrains.skia.Image
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
-import platform.AVFoundation.AVPlayerTimeControlStatusPlaying
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
@@ -76,6 +75,7 @@ actual class PlatformAudioPlayer actual constructor() {
     private val _isPlaying = MutableStateFlow(false)
     actual val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
     private var endObserver: Any? = null
+    private var hasItem = false
 
     init {
         endObserver = NSNotificationCenter.defaultCenter.addObserverForName(
@@ -91,6 +91,7 @@ actual class PlatformAudioPlayer actual constructor() {
         val nsUrl = NSURL.URLWithString(url) ?: return
         val item = AVPlayerItem(uRL = nsUrl)
         player.replaceCurrentItemWithPlayerItem(item)
+        hasItem = true
         if (autoPlay) {
             player.play()
             _isPlaying.value = true
@@ -103,7 +104,7 @@ actual class PlatformAudioPlayer actual constructor() {
         if (_isPlaying.value) {
             player.pause()
             _isPlaying.value = false
-        } else if (player.currentItem != null || player.timeControlStatus == AVPlayerTimeControlStatusPlaying) {
+        } else if (hasItem) {
             player.play()
             _isPlaying.value = true
         }
@@ -112,6 +113,7 @@ actual class PlatformAudioPlayer actual constructor() {
     actual fun stop() {
         player.pause()
         player.replaceCurrentItemWithPlayerItem(null)
+        hasItem = false
         _isPlaying.value = false
     }
 
@@ -122,6 +124,7 @@ actual class PlatformAudioPlayer actual constructor() {
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 actual fun loadBundledAssetLines(fileName: String): List<String> {
     val dot = fileName.lastIndexOf('.')
     val name = if (dot > 0) fileName.substring(0, dot) else fileName
