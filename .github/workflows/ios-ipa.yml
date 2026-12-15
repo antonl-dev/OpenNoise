@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-14
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout
@@ -34,7 +34,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
-            -derivedDataPath build/ios \
+            CONFIGURATION_BUILD_DIR="$PWD/build/ios/Build/Products/Release-iphoneos" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
