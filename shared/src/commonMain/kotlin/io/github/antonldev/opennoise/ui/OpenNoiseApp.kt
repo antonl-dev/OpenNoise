@@ -17,7 +17,7 @@ import io.github.antonldev.opennoise.model.ThemeMode
  */
 @Composable
 fun OpenNoiseApp(
-    currentVersion: String = "0.9.0",
+    currentVersion: String = "0.9.1",
     onThemeChanged: ((Boolean) -> Unit)? = null,
 ) {
     val viewModel = remember { OpenNoiseViewModel(currentVersion = currentVersion) }
