@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct iOSApp: App {
+struct OpenNoiseApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

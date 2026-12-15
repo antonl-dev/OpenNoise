@@ -3,6 +3,7 @@ package io.github.antonldev.opennoise.platform
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -18,19 +19,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image
-import platform.AVFoundation.AVPlayer
-import platform.AVFoundation.AVPlayerItem
-import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
-import platform.AVFoundation.pause
-import platform.AVFoundation.play
-import platform.AVFoundation.replaceCurrentItemWithPlayerItem
+import platform.AVFAudio.AVAudioPlayer
+import platform.AVFAudio.AVAudioPlayerDelegateProtocol
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.setActive
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSMutableURLRequest
-import platform.Foundation.NSNotificationCenter
-import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSString
+import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSUTF8StringEncoding
@@ -40,7 +39,11 @@ import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.dataTaskWithURL
 import platform.Foundation.setValue
 import platform.Foundation.stringWithContentsOfFile
+import platform.Foundation.writeToFile
 import platform.UIKit.UIApplication
+import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
 
 actual class PlatformPreferences actual constructor() {
@@ -70,57 +73,71 @@ actual class PlatformPreferences actual constructor() {
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 actual class PlatformAudioPlayer actual constructor() {
-    private val player = AVPlayer()
+    private var audioPlayer: AVAudioPlayer? = null
+    private var activeToken: Long = 0
     private val _isPlaying = MutableStateFlow(false)
     actual val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
-    private var endObserver: Any? = null
-    private var hasItem = false
 
-    init {
-        endObserver = NSNotificationCenter.defaultCenter.addObserverForName(
-            name = AVPlayerItemDidPlayToEndTimeNotification,
-            `object` = null,
-            queue = NSOperationQueue.mainQueue,
-        ) { _ ->
+    private val delegate = object : NSObject(), AVAudioPlayerDelegateProtocol {
+        override fun audioPlayerDidFinishPlaying(player: AVAudioPlayer, successfully: Boolean) {
             _isPlaying.value = false
         }
+    }
+
+    private fun activateAudioSession() {
+        val session = AVAudioSession.sharedInstance()
+        session.setCategory(AVAudioSessionCategoryPlayback, error = null)
+        session.setActive(true, error = null)
     }
 
     actual fun playUrl(url: String, autoPlay: Boolean) {
         val nsUrl = NSURL.URLWithString(url) ?: return
-        val item = AVPlayerItem(uRL = nsUrl)
-        player.replaceCurrentItemWithPlayerItem(item)
-        hasItem = true
-        if (autoPlay) {
-            player.play()
-            _isPlaying.value = true
-        } else {
-            _isPlaying.value = false
-        }
+        stop()
+        val token = ++activeToken
+        NSURLSession.sharedSession.dataTaskWithURL(nsUrl) { data, _, _ ->
+            if (data == null || data.length.toLong() == 0L) return@dataTaskWithURL
+            val ext = if (url.contains(".mp3", ignoreCase = true)) "mp3" else "m4a"
+            val tmpPath = "${NSTemporaryDirectory()}opennoise_preview.$ext"
+            if (!data.writeToFile(tmpPath, atomically = true)) return@dataTaskWithURL
+            val fileUrl = NSURL.fileURLWithPath(tmpPath)
+            dispatch_async(dispatch_get_main_queue()) {
+                if (token != activeToken) return@dispatch_async
+                activateAudioSession()
+                val player = AVAudioPlayer(contentsOfURL = fileUrl, error = null) ?: return@dispatch_async
+                player.delegate = delegate
+                player.prepareToPlay()
+                audioPlayer = player
+                if (autoPlay) {
+                    _isPlaying.value = player.play()
+                } else {
+                    _isPlaying.value = false
+                }
+            }
+        }.resume()
     }
 
     actual fun togglePlayPause() {
+        val player = audioPlayer ?: return
         if (_isPlaying.value) {
             player.pause()
             _isPlaying.value = false
-        } else if (hasItem) {
-            player.play()
-            _isPlaying.value = true
+        } else {
+            activateAudioSession()
+            _isPlaying.value = player.play()
         }
     }
 
     actual fun stop() {
-        player.pause()
-        player.replaceCurrentItemWithPlayerItem(null)
-        hasItem = false
+        activeToken++
+        audioPlayer?.stop()
+        audioPlayer = null
         _isPlaying.value = false
     }
 
     actual fun release() {
         stop()
-        endObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
-        endObserver = null
     }
 }
 
@@ -190,7 +207,14 @@ actual fun openInMusicClient(client: MusicClient, query: String) {
     openExternalUrl(client.webUrl(query))
 }
 
+actual val isIosPlatform: Boolean = true
+
 @Composable
 actual fun ClientIcon(client: MusicClient, modifier: Modifier) {
-    Icon(imageVector = Icons.Rounded.MusicNote, contentDescription = client.label, modifier = modifier)
+    Icon(
+        imageVector = Icons.Rounded.MusicNote,
+        contentDescription = client.label,
+        tint = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier,
+    )
 }
