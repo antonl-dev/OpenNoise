@@ -54,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +65,7 @@ import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewTrack
 import io.github.antonldev.opennoise.platform.ClientIcon
 import io.github.antonldev.opennoise.platform.fetchArtworkImageBitmap
+import io.github.antonldev.opennoise.platform.isIosPlatform
 import io.github.antonldev.opennoise.platform.showShortMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -237,10 +240,16 @@ private fun ActionChipsRow(
     onOpenAppClick: () -> Unit,
     onRandomGenre: () -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    val globeTint = if (isGlobeMode) MaterialTheme.colorScheme.primary else onSurface
+    val activeBlue = if (isDark) CupertinoColors.ActiveBlueDark else CupertinoColors.ActiveBlueLight
+    val globeTint = when {
+        isGlobeMode && isIosPlatform -> activeBlue
+        isGlobeMode -> MaterialTheme.colorScheme.primary
+        else -> onSurface
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -248,11 +257,10 @@ private fun ActionChipsRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            Surface(
+            PlayerPillSurface(
+                isDark = isDark,
                 shape = RoundedCornerShape(50),
-                color = pillBg,
-                tonalElevation = 4.dp,
-                shadowElevation = 4.dp,
+                pillBg = pillBg,
                 modifier = Modifier.clickable(onClick = onCenterGenre),
             ) {
                 Row(
@@ -278,39 +286,58 @@ private fun ActionChipsRow(
                 }
             }
         }
-        Surface(
+        PlayerPillSurface(
+            isDark = isDark,
             shape = CircleShape,
-            color = pillBg,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            pillBg = pillBg,
             modifier = Modifier.size(42.dp).clickable(onClick = onToggleGlobe),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Public, contentDescription = "Toggle 3D Globe", tint = globeTint, modifier = Modifier.size(20.dp))
             }
         }
-        Surface(
+        PlayerPillSurface(
+            isDark = isDark,
             shape = CircleShape,
-            color = pillBg,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            pillBg = pillBg,
             modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 ClientIcon(client = activeClient, modifier = Modifier.size(22.dp))
             }
         }
-        Surface(
+        PlayerPillSurface(
+            isDark = isDark,
             shape = CircleShape,
-            color = pillBg,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            pillBg = pillBg,
             modifier = Modifier.size(42.dp).clickable(onClick = onRandomGenre),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Shuffle, contentDescription = "Random genre", tint = onSurface, modifier = Modifier.size(20.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerPillSurface(
+    isDark: Boolean,
+    shape: Shape,
+    pillBg: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (isIosPlatform) {
+        CupertinoGlassSurface(isDark = isDark, shape = shape, modifier = modifier, content = content)
+    } else {
+        Surface(
+            shape = shape,
+            color = pillBg,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
+            modifier = modifier,
+            content = content,
+        )
     }
 }
 
@@ -335,17 +362,12 @@ private fun CompactPlayerCard(
     onClose: () -> Unit,
 ) {
     val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
     var showMenu by remember { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        tonalElevation = 8.dp,
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    val cardContent: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -405,6 +427,24 @@ private fun CompactPlayerCard(
                 )
             }
         }
+    }
+
+    if (isIosPlatform) {
+        CupertinoGlassSurface(
+            isDark = isDark,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+            content = cardContent,
+        )
+    } else {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            tonalElevation = 8.dp,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth(),
+            content = cardContent,
+        )
     }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.antonldev.opennoise.data.UpdateState
@@ -33,6 +34,7 @@ import io.github.antonldev.opennoise.model.AppSettings
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PerformanceMode
 import io.github.antonldev.opennoise.model.PreviewSource
+import io.github.antonldev.opennoise.platform.isIosPlatform
 import io.github.antonldev.opennoise.model.StartupMode
 import io.github.antonldev.opennoise.model.ThemeMode
 
@@ -126,47 +128,57 @@ fun SettingsSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StartupModeSelector(selected: StartupMode, onSelect: (StartupMode) -> Unit) {
-    Column {
-        Text("On startup", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StartupMode.entries.forEach { mode ->
-                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
+private fun <T> SettingsOptionRow(
+    options: List<T>,
+    selected: T,
+    labelFor: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    if (isIosPlatform) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        CupertinoSegmentedControl(
+            options = options,
+            selected = selected,
+            labelFor = labelFor,
+            isDark = isDark,
+            onSelect = onSelect,
+        )
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEach { item ->
+                FilterChip(selected = selected == item, onClick = { onSelect(item) }, label = { Text(labelFor(item)) })
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartupModeSelector(selected: StartupMode, onSelect: (StartupMode) -> Unit) {
+    Column {
+        Text("On startup", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsOptionRow(StartupMode.entries, selected, { it.label }, onSelect)
+    }
+}
+
 @Composable
 private fun ThemeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     Column {
         Text("Theme", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { mode ->
-                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
-            }
-        }
+        SettingsOptionRow(ThemeMode.entries, selected, { it.label }, onSelect)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PreviewSourceSelector(selected: PreviewSource, onSelect: (PreviewSource) -> Unit) {
     Column {
         Text("Preview audio source", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PreviewSource.entries.forEach { source ->
-                FilterChip(selected = selected == source, onClick = { onSelect(source) }, label = { Text(source.label) })
-            }
-        }
+        SettingsOptionRow(PreviewSource.entries, selected, { it.label }, onSelect)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PerformanceModeSelector(
     selected: PerformanceMode,
@@ -182,11 +194,7 @@ private fun PerformanceModeSelector(
             color = secondaryText,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PerformanceMode.entries.forEach { mode ->
-                FilterChip(selected = selected == mode, onClick = { onSelect(mode) }, label = { Text(mode.label) })
-            }
-        }
+        SettingsOptionRow(PerformanceMode.entries, selected, { it.label }, onSelect)
     }
 }
 
@@ -292,6 +300,10 @@ private fun SettingsToggleRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = secondaryText)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        if (isIosPlatform) {
+            CupertinoSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        } else {
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
     }
 }

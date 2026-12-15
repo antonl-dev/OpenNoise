@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -27,6 +29,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
@@ -65,15 +73,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.antonldev.opennoise.model.EraFilter
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PerformanceMode
 import io.github.antonldev.opennoise.platform.getInstalledMusicClients
+import io.github.antonldev.opennoise.platform.isIosPlatform
 import io.github.antonldev.opennoise.platform.openExternalUrl
 import io.github.antonldev.opennoise.platform.openInMusicClient
 
@@ -195,6 +207,23 @@ fun OpenNoiseScreen(
                         showHistory = false
                         viewModel.selectGenre(genre, centerCamera = false)
                     },
+                )
+            }
+
+            if (isIosPlatform) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    (if (isDark) Color.Black else Color(0xFFFAFAFC)).copy(alpha = 0.78f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .align(Alignment.TopCenter),
                 )
             }
 
@@ -355,6 +384,10 @@ private fun OpenNoiseBottomBar(
     palette: ScreenPalette,
     onSelectTab: (NavTab) -> Unit,
 ) {
+    if (isIosPlatform) {
+        CupertinoBottomBar(activeTab = activeTab, eraFilter = eraFilter, palette = palette, onSelectTab = onSelectTab)
+        return
+    }
     NavigationBar(containerColor = palette.navBg, contentColor = palette.primaryText) {
         val itemColors = NavigationBarItemDefaults.colors(
             selectedIconColor = palette.primaryText,
@@ -373,6 +406,96 @@ private fun OpenNoiseBottomBar(
         )
         NavigationBarItem(selected = activeTab == NavTab.FAVORITES, onClick = { onSelectTab(if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES) }, icon = { Icon(Icons.Rounded.Favorite, "Favorites") }, label = { Text("Saved") }, colors = itemColors)
         NavigationBarItem(selected = activeTab == NavTab.SETTINGS, onClick = { onSelectTab(NavTab.SETTINGS) }, icon = { Icon(Icons.Rounded.Settings, "Settings") }, label = { Text("Settings") }, colors = itemColors)
+    }
+}
+
+@Composable
+private fun CupertinoBottomBar(
+    activeTab: NavTab,
+    eraFilter: EraFilter,
+    palette: ScreenPalette,
+    onSelectTab: (NavTab) -> Unit,
+) {
+    val activeBlue = if (palette.isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    val barBg = if (palette.isDark) Color(0xD912141A) else Color(0xE6F7F7FA)
+    val hairline = if (palette.isDark) Color(0x33FFFFFF) else Color(0x26000000)
+
+    Surface(color = barBg) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CupertinoTabItem(
+                    label = "Map",
+                    icon = if (activeTab == NavTab.MAP) Icons.Rounded.Map else Icons.Outlined.Map,
+                    selected = activeTab == NavTab.MAP,
+                    activeColor = activeBlue,
+                    inactiveColor = palette.secondaryText,
+                    onClick = { onSelectTab(NavTab.MAP) },
+                    modifier = Modifier.weight(1f),
+                )
+                CupertinoTabItem(
+                    label = if (eraFilter == EraFilter.ALL) "Era" else eraFilter.label,
+                    icon = if (activeTab == NavTab.ERA) Icons.Rounded.HourglassBottom else Icons.Outlined.HourglassEmpty,
+                    selected = activeTab == NavTab.ERA,
+                    activeColor = if (eraFilter != EraFilter.ALL) Color(0xFFFF9F0A) else activeBlue,
+                    inactiveColor = if (eraFilter != EraFilter.ALL) Color(0xFFFF9F0A) else palette.secondaryText,
+                    onClick = { onSelectTab(if (activeTab == NavTab.ERA) NavTab.MAP else NavTab.ERA) },
+                    modifier = Modifier.weight(1f),
+                )
+                CupertinoTabItem(
+                    label = "Saved",
+                    icon = if (activeTab == NavTab.FAVORITES) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    selected = activeTab == NavTab.FAVORITES,
+                    activeColor = activeBlue,
+                    inactiveColor = palette.secondaryText,
+                    onClick = { onSelectTab(if (activeTab == NavTab.FAVORITES) NavTab.MAP else NavTab.FAVORITES) },
+                    modifier = Modifier.weight(1f),
+                )
+                CupertinoTabItem(
+                    label = "Settings",
+                    icon = if (activeTab == NavTab.SETTINGS) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                    selected = activeTab == NavTab.SETTINGS,
+                    activeColor = activeBlue,
+                    inactiveColor = palette.secondaryText,
+                    onClick = { onSelectTab(NavTab.SETTINGS) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CupertinoTabItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tint = if (selected) activeColor else inactiveColor
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -436,12 +559,12 @@ private fun TopSearchAndEraOverlay(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Surface(shape = RoundedCornerShape(50), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, shadowElevation = 6.dp) {
+        val searchSurfaceContent: @Composable () -> Unit = {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onQueryChange,
                 placeholder = { Text("Search $genreCount genres...", color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Rounded.Search, "Search", tint = palette.secondaryText) },
+                leadingIcon = { Icon(if (isIosPlatform) Icons.Outlined.Search else Icons.Rounded.Search, "Search", tint = palette.secondaryText) },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (searchQuery.isNotEmpty()) {
@@ -449,7 +572,7 @@ private fun TopSearchAndEraOverlay(
                         }
                         IconButton(onClick = onToggleHistory) {
                             Icon(
-                                imageVector = Icons.Rounded.History,
+                                imageVector = if (isIosPlatform) Icons.Outlined.History else Icons.Rounded.History,
                                 contentDescription = "History",
                                 tint = if (showHistory) palette.primaryText else palette.secondaryText,
                             )
@@ -460,6 +583,21 @@ private fun TopSearchAndEraOverlay(
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = palette.primaryText, unfocusedTextColor = palette.primaryText, focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent),
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        if (isIosPlatform) {
+            CupertinoGlassSurface(isDark = palette.isDark, shape = RoundedCornerShape(14.dp)) {
+                searchSurfaceContent()
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = palette.surfaceElevated,
+                border = BorderStroke(1.dp, palette.dividerColor),
+                tonalElevation = 8.dp,
+                shadowElevation = 6.dp,
+            ) {
+                searchSurfaceContent()
+            }
         }
         if (searchResults.isNotEmpty()) {
             TopGenreDropdown(genres = searchResults, palette = palette, onSelect = onSelectGenreFromTop)

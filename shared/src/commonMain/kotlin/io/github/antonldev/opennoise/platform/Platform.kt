@@ -40,6 +40,11 @@ expect fun loadBundledAssetLines(fileName: String): List<String>
 expect fun openExternalUrl(url: String)
 
 /**
+ * True when running on iOS/iPadOS so the UI can adapt to Cupertino styling.
+ */
+expect val isIosPlatform: Boolean
+
+/**
  * Returns true if the device is low-end (low RAM / 32-bit / Android Go).
  */
 expect fun isLowEndHardware(): Boolean

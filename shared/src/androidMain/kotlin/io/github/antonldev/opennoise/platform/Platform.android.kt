@@ -216,6 +216,8 @@ actual fun openInMusicClient(client: MusicClient, query: String) {
     openExternalUrl(webUrl)
 }
 
+actual val isIosPlatform: Boolean = false
+
 @Composable
 actual fun ClientIcon(client: MusicClient, modifier: Modifier) {
     val ctx = AndroidPlatformContext.requireContext()
