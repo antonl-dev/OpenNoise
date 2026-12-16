@@ -18,47 +18,54 @@ struct MapTabView: View {
     }
 
     var body: some View {
-        ZStack {
-            MapCanvasRepresentable(bridge: store.bridge)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    searchFocused = false
-                    showHistory = false
-                }
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            ZStack {
+                MapCanvasRepresentable(bridge: store.bridge)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        searchFocused = false
+                        showHistory = false
+                    }
 
-            VStack(spacing: 0) {
-                searchOverlay
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                VStack(spacing: 0) {
+                    searchOverlay
+                        .frame(maxWidth: isLandscape ? 380 : .infinity)
+                        .frame(maxWidth: .infinity, alignment: isLandscape ? .leading : .center)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
 
-                Spacer()
+                    Spacer()
 
-                if let toast = toastMessage {
-                    Text(toast)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 8)
-                }
+                    if let toast = toastMessage {
+                        Text(toast)
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.bottom, 8)
+                    }
 
-                if let genre = store.state.selectedGenre {
-                    MiniPlayerOverlayView(
-                        store: store,
-                        genre: genre,
-                        showNearbySheet: $showNearbySheet,
-                        showClientPicker: $showClientPicker,
-                        onShowToast: { msg in
-                            toastMessage = msg
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                if toastMessage == msg { toastMessage = nil }
+                    if let genre = store.state.selectedGenre {
+                        MiniPlayerOverlayView(
+                            store: store,
+                            genre: genre,
+                            showNearbySheet: $showNearbySheet,
+                            showClientPicker: $showClientPicker,
+                            onShowToast: { msg in
+                                toastMessage = msg
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                    if toastMessage == msg { toastMessage = nil }
+                                }
                             }
-                        }
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 10)
-                } else {
-                    floatingButtons
+                        )
+                        .frame(maxWidth: isLandscape ? 380 : .infinity)
+                        .frame(maxWidth: .infinity, alignment: isLandscape ? .trailing : .center)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                    } else {
+                        floatingButtons
+                    }
                 }
             }
         }
