@@ -86,16 +86,20 @@ actual class PlatformAudioPlayer actual constructor() {
     private var progressJob: Job? = null
     private var audioPlayer: AVAudioPlayer? = null
     private var activeToken: Long = 0
+    private var activeFadeInMs: Long = 0L
     private val _isPlaying = MutableStateFlow(false)
     actual val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
     private val _progress = MutableStateFlow(0f)
     actual val progress: StateFlow<Float> = _progress.asStateFlow()
+    actual var onTrackEnded: (() -> Unit)? = null
 
     private val delegate = object : NSObject(), AVAudioPlayerDelegateProtocol {
         override fun audioPlayerDidFinishPlaying(player: AVAudioPlayer, successfully: Boolean) {
             _isPlaying.value = false
             _progress.value = 0f
             stopProgressLoop()
+            player.volume = 1f
+            if (successfully) onTrackEnded?.invoke()
         }
     }
 
@@ -106,7 +110,10 @@ actual class PlatformAudioPlayer actual constructor() {
                 val player = audioPlayer
                 val dur = player?.duration ?: 0.0
                 if (player != null && dur > 0.0) {
+                    val posMs = (player.currentTime * 1000.0).toLong().coerceAtLeast(0L)
+                    val durMs = (dur * 1000.0).toLong()
                     _progress.value = (player.currentTime / dur).toFloat().coerceIn(0f, 1f)
+                    player.volume = computeFadeVolume(posMs, durMs, activeFadeInMs)
                 }
                 delay(PROGRESS_POLL_MS)
             }
@@ -124,9 +131,10 @@ actual class PlatformAudioPlayer actual constructor() {
         session.setActive(true, error = null)
     }
 
-    actual fun playUrl(url: String, autoPlay: Boolean) {
+    actual fun playUrl(url: String, autoPlay: Boolean, fadeInMs: Long) {
         val nsUrl = NSURL.URLWithString(url) ?: return
         stop()
+        activeFadeInMs = fadeInMs
         val token = ++activeToken
         NSURLSession.sharedSession.dataTaskWithURL(nsUrl) { data, _, _ ->
             if (data == null || data.length.toLong() == 0L) return@dataTaskWithURL
@@ -139,6 +147,7 @@ actual class PlatformAudioPlayer actual constructor() {
                 activateAudioSession()
                 val player = AVAudioPlayer(contentsOfURL = fileUrl, error = null) ?: return@dispatch_async
                 player.delegate = delegate
+                player.volume = if (fadeInMs > 0L) 0f else 1f
                 player.prepareToPlay()
                 audioPlayer = player
                 if (autoPlay) {
@@ -171,13 +180,16 @@ actual class PlatformAudioPlayer actual constructor() {
         val dur = player.duration
         if (dur > 0.0) {
             val clamped = fraction.coerceIn(0f, 1f)
-            player.currentTime = dur * clamped.toDouble()
+            val targetSec = dur * clamped.toDouble()
+            player.currentTime = targetSec
+            player.volume = computeFadeVolume((targetSec * 1000.0).toLong(), (dur * 1000.0).toLong(), activeFadeInMs)
             _progress.value = clamped
         }
     }
 
     actual fun stop() {
         activeToken++
+        activeFadeInMs = 0L
         stopProgressLoop()
         audioPlayer?.stop()
         audioPlayer = null
@@ -192,6 +204,22 @@ actual class PlatformAudioPlayer actual constructor() {
 
     private companion object {
         const val PROGRESS_POLL_MS = 32L
+        const val FADE_OUT_MS = 1200L
+
+        fun computeFadeVolume(posMs: Long, durMs: Long, fadeInMs: Long): Float {
+            val fadeIn = if (fadeInMs > 0L && posMs < fadeInMs) {
+                (posMs.toFloat() / fadeInMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            val remaining = durMs - posMs
+            val fadeOut = if (durMs > FADE_OUT_MS && remaining <= FADE_OUT_MS) {
+                (remaining.toFloat() / FADE_OUT_MS.toFloat()).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            return minOf(fadeIn, fadeOut)
+        }
     }
 }
 

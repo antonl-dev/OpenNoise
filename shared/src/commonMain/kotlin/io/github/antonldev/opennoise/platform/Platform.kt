@@ -24,7 +24,8 @@ expect class PlatformPreferences() {
 expect class PlatformAudioPlayer() {
     val isPlaying: StateFlow<Boolean>
     val progress: StateFlow<Float>
-    fun playUrl(url: String, autoPlay: Boolean = true)
+    var onTrackEnded: (() -> Unit)?
+    fun playUrl(url: String, autoPlay: Boolean = true, fadeInMs: Long = 0L)
     fun togglePlayPause()
     fun seekToFraction(fraction: Float)
     fun stop()

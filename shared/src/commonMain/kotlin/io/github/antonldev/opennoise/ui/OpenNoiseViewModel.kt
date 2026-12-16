@@ -143,12 +143,14 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
     private var flyDeferred: CompletableDeferred<Unit>? = null
 
     init {
+        audioPlayer.onTrackEnded = { onPreviewEnded() }
         viewModelScope.launch {
             val data = genreRepository.loadGenres()
             _genres.value = data.genres
             _buckets.value = data.buckets
             _lowZoomGenres.value = data.lowZoomGenres
             applyStartupSelection(data.genres)
+            ensureGlobeLoaded()
         }
         viewModelScope.launch {
             delay(STARTUP_UPDATE_DELAY_MS)
@@ -207,6 +209,11 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
 
     fun onFlyFinished() {
         flyDeferred?.complete(Unit)
+        _cameraTarget.value = null
+    }
+
+    fun clearCameraTarget() {
+        _cameraTarget.value = null
     }
 
     fun centerOnGenre(genre: Genre) {
@@ -270,6 +277,14 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
         val next = (_trackIndex.value + 1) % tracks.size
         _trackIndex.value = next
         audioPlayer.playUrl(tracks[next].previewUrl, autoPlay = true)
+    }
+
+    private fun onPreviewEnded() {
+        val tracks = _previewTracks.value
+        if (tracks.size <= 1) return
+        val next = (_trackIndex.value + 1) % tracks.size
+        _trackIndex.value = next
+        audioPlayer.playUrl(tracks[next].previewUrl, autoPlay = true, fadeInMs = AUTO_ADVANCE_FADE_IN_MS)
     }
 
     fun previousTrack() {
@@ -437,6 +452,7 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
     private companion object {
         const val LOW_RAM_THRESHOLD_BYTES = 4_200_000_000L
         const val STARTUP_UPDATE_DELAY_MS = 1500L
+        const val AUTO_ADVANCE_FADE_IN_MS = 700L
         const val KEY_FAVORITES = "favorite_genres"
         const val KEY_HISTORY = "genre_history"
         const val MAX_HISTORY = 30

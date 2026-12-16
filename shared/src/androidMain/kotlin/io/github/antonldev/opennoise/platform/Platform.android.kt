@@ -76,6 +76,9 @@ actual class PlatformPreferences actual constructor() {
 actual class PlatformAudioPlayer actual constructor() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressJob: Job? = null
+    private var activeFadeInMs: Long = 0L
+
+    actual var onTrackEnded: (() -> Unit)? = null
 
     private val player = ExoPlayer.Builder(AndroidPlatformContext.requireContext()).build().apply {
         setAudioAttributes(
@@ -96,6 +99,8 @@ actual class PlatformAudioPlayer actual constructor() {
                     _isPlaying.value = false
                     _progress.value = 0f
                     stopProgressLoop()
+                    volume = 1f
+                    onTrackEnded?.invoke()
                 }
             }
         })
@@ -113,7 +118,9 @@ actual class PlatformAudioPlayer actual constructor() {
             while (isActive) {
                 val dur = player.duration
                 if (dur > 0L) {
-                    _progress.value = (player.currentPosition.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                    player.volume = computeFadeVolume(pos, dur, activeFadeInMs)
                 }
                 delay(PROGRESS_POLL_MS)
             }
@@ -125,10 +132,12 @@ actual class PlatformAudioPlayer actual constructor() {
         progressJob = null
     }
 
-    actual fun playUrl(url: String, autoPlay: Boolean) {
+    actual fun playUrl(url: String, autoPlay: Boolean, fadeInMs: Long) {
         stopProgressLoop()
+        activeFadeInMs = fadeInMs
         _progress.value = 0f
         player.stop()
+        player.volume = if (fadeInMs > 0L) 0f else 1f
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
         if (autoPlay) player.play()
@@ -142,14 +151,18 @@ actual class PlatformAudioPlayer actual constructor() {
         val dur = player.duration
         if (dur > 0L) {
             val clamped = fraction.coerceIn(0f, 1f)
-            player.seekTo((dur * clamped).toLong())
+            val targetPos = (dur * clamped).toLong()
+            player.seekTo(targetPos)
+            player.volume = computeFadeVolume(targetPos, dur, activeFadeInMs)
             _progress.value = clamped
         }
     }
 
     actual fun stop() {
         stopProgressLoop()
+        activeFadeInMs = 0L
         player.stop()
+        player.volume = 1f
         _isPlaying.value = false
         _progress.value = 0f
     }
@@ -162,6 +175,22 @@ actual class PlatformAudioPlayer actual constructor() {
 
     private companion object {
         const val PROGRESS_POLL_MS = 32L
+        const val FADE_OUT_MS = 1200L
+
+        fun computeFadeVolume(posMs: Long, durMs: Long, fadeInMs: Long): Float {
+            val fadeIn = if (fadeInMs > 0L && posMs < fadeInMs) {
+                (posMs.toFloat() / fadeInMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            val remaining = durMs - posMs
+            val fadeOut = if (durMs > FADE_OUT_MS && remaining <= FADE_OUT_MS) {
+                (remaining.toFloat() / FADE_OUT_MS.toFloat()).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            return minOf(fadeIn, fadeOut)
+        }
     }
 }
 
