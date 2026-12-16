@@ -5,11 +5,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +54,7 @@ import io.github.antonldev.opennoise.model.GeoGenre
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -63,7 +64,7 @@ import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private class GlobeCameraState {
+class GlobeCameraState {
     var rotLatDeg by mutableFloatStateOf(20f)
     var rotLonDeg by mutableFloatStateOf(-25f)
     var zoom by mutableFloatStateOf(1.05f)
@@ -71,7 +72,7 @@ private class GlobeCameraState {
     var flingJob: Job? = null
 }
 
-private data class GlobeProjection(
+internal data class GlobeProjection(
     val cx: Float,
     val cy: Float,
     val radius: Float,
@@ -98,6 +99,17 @@ private data class GlobeProjection(
 /**
  * Interactive orthographic 3D geographic globe for discovering regional music genres.
  */
+private class GlobeScratchBuffers(maxCountries: Int, maxLabels: Int = 120) {
+    val countryPlacedX = FloatArray(maxCountries)
+    val countryPlacedY = FloatArray(maxCountries)
+    val placedIndices = IntArray(maxLabels)
+    val placedX = FloatArray(maxLabels)
+    val placedY = FloatArray(maxLabels)
+    val placedHalfW = FloatArray(maxLabels)
+    val placedRz = FloatArray(maxLabels)
+    val placedAlpha = FloatArray(maxLabels)
+}
+
 @Composable
 fun GenreGlobeCanvas(
     countries: List<CountryBorder>,
@@ -166,59 +178,91 @@ fun GenreGlobeCanvas(
     val borderPath = remember { Path() }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     val labelShownFlags = remember(geoGenres.size) { BooleanArray(geoGenres.size.coerceAtLeast(1)) }
+    val scratch = remember(effectiveCountries.size) { GlobeScratchBuffers(effectiveCountries.size.coerceAtLeast(1)) }
     val bgColor = if (isDark) Color(0xFF03060E) else Color(0xFFEAF0F8)
 
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer()
-            .background(bgColor)
-            .pointerInput(Unit) {
-                handleGlobeGestures(camera, scope) { tap ->
-                    findTappedGeoGenre(
-                        geoGenres = latestGeoGenres,
-                        tap = tap,
-                        camera = camera,
-                        width = size.width.toFloat(),
-                        height = size.height.toFloat(),
-                        textMeasurer = textMeasurer,
-                        labelCache = labelCache,
-                        labelStyle = labelStyle,
-                        tapRadiusPx = tapRadiusPx,
-                    )?.let { latestOnSelect(it.genre) }
-                }
-            },
-    ) {
-        val proj = buildProjection(camera, size.width, size.height)
-        drawGlobeSphere(proj, isDark, sphereColors, sphereBitmap, isLowEnd)
-        drawCountryBorders(effectiveCountries, proj, borderPath, borderColor, borderStroke, isLowEnd && camera.zoom < 2.5f)
-        drawGeoGenreNodes(
+    LaunchedEffect(upperCountryNames, countryStyle) {
+        for (i in 0 until upperCountryNames.size) {
+            measureCached(textMeasurer, countryCache, upperCountryNames[i], countryStyle)
+            if ((i + 1) % 24 == 0) yield()
+        }
+    }
+    LaunchedEffect(geoGenres, labelStyle) {
+        for (i in 0 until geoGenres.size) {
+            measureCached(textMeasurer, labelCache, geoGenres[i].genre.name, labelStyle)
+            if ((i + 1) % 24 == 0) yield()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        GlobeBackgroundLayer(
+            countries = effectiveCountries,
             geoGenres = geoGenres,
-            proj = proj,
-            selectedGenre = selectedGenre,
+            camera = camera,
             isDark = isDark,
             showDots = showBackgroundDots,
-            isLowEnd = isLowEnd,
-            zoom = camera.zoom,
+            selectedGenre = selectedGenre,
             dotBasePx = dotBasePx,
-            labelSizePx = labelSizePx,
-            textMeasurer = textMeasurer,
-            labelCache = labelCache,
-            labelStyle = labelStyle,
-            dotMesh = dotMesh,
-            labelShownFlags = labelShownFlags,
-            onBeforeLabels = {
-                drawCountryNames(
-                    countries = effectiveCountries,
-                    upperNames = upperCountryNames,
-                    proj = proj,
-                    textMeasurer = textMeasurer,
-                    countryCache = countryCache,
-                    countryStyle = countryStyle,
-                    countryColor = countryColor,
-                )
-            },
+            sphereBitmap = sphereBitmap,
+            sphereColors = sphereColors,
+            borderColor = borderColor,
+            borderStrokeWidth = if (isLowEnd) 1.5f else 2.2f,
+            isLowEnd = isLowEnd,
+            modifier = Modifier.fillMaxSize(),
         )
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .pointerInput(Unit) {
+                    handleGlobeGestures(camera, scope) { tap ->
+                        findTappedGeoGenre(
+                            geoGenres = latestGeoGenres,
+                            tap = tap,
+                            camera = camera,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            textMeasurer = textMeasurer,
+                            labelCache = labelCache,
+                            labelStyle = labelStyle,
+                            tapRadiusPx = tapRadiusPx,
+                        )?.let { latestOnSelect(it.genre) }
+                    }
+                },
+        ) {
+            val isFlying = camera.flyProgress.isRunning
+            val proj = buildProjection(camera, size.width, size.height)
+            drawGeoGenreNodes(
+                geoGenres = geoGenres,
+                proj = proj,
+                selectedGenre = selectedGenre,
+                isDark = isDark,
+                showDots = false,
+                showOtherLabels = !isFlying || camera.flyProgress.value >= 0.72f,
+                isLowEnd = isLowEnd,
+                zoom = camera.zoom,
+                dotBasePx = dotBasePx,
+                labelSizePx = labelSizePx,
+                textMeasurer = textMeasurer,
+                labelCache = labelCache,
+                labelStyle = labelStyle,
+                dotMesh = dotMesh,
+                labelShownFlags = labelShownFlags,
+                scratch = scratch,
+                onBeforeLabels = {
+                    drawCountryNames(
+                        countries = effectiveCountries,
+                        upperNames = upperCountryNames,
+                        proj = proj,
+                        textMeasurer = textMeasurer,
+                        countryCache = countryCache,
+                        countryStyle = countryStyle,
+                        countryColor = countryColor,
+                        scratch = scratch,
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -275,11 +319,17 @@ private fun GlobeFlyToTargetEffect(
     }
 }
 
-private fun buildProjection(camera: GlobeCameraState, width: Float, height: Float): GlobeProjection {
+internal fun buildGlobeProjection(
+    rotLatDeg: Float,
+    rotLonDeg: Float,
+    zoom: Float,
+    width: Float,
+    height: Float,
+): GlobeProjection {
     val rad = (PI / 180.0).toFloat()
-    val latRad = camera.rotLatDeg * rad
-    val lonRad = camera.rotLonDeg * rad
-    val baseRadius = minOf(width, height) * 0.44f * camera.zoom
+    val latRad = rotLatDeg * rad
+    val lonRad = rotLonDeg * rad
+    val baseRadius = minOf(width, height) * 0.44f * zoom
     return GlobeProjection(
         cx = width / 2f,
         cy = height * 0.47f,
@@ -290,6 +340,9 @@ private fun buildProjection(camera: GlobeCameraState, width: Float, height: Floa
         cosLon = cos(lonRad),
     )
 }
+
+private fun buildProjection(camera: GlobeCameraState, width: Float, height: Float): GlobeProjection =
+    buildGlobeProjection(camera.rotLatDeg, camera.rotLonDeg, camera.zoom, width, height)
 
 private fun simplifyCountryBorders(countries: List<CountryBorder>): List<CountryBorder> {
     // Keep vertices >= ~0.22 degrees apart on the unit sphere (sin(0.22°)^2 ≈ 0.000015f).
@@ -357,42 +410,24 @@ private fun buildSphereBitmap(isDark: Boolean, sphereColors: List<Color>): Image
     return bmp
 }
 
-private fun DrawScope.drawGlobeSphere(
+internal fun DrawScope.drawGlobeSphere(
     proj: GlobeProjection,
-    isDark: Boolean,
     sphereColors: List<Color>,
     sphereBitmap: ImageBitmap,
-    isLowEnd: Boolean,
 ) {
-    if (isLowEnd) {
-        if (proj.radius > size.maxDimension * 1.6f) {
-            drawRect(color = sphereColors[0])
-            return
-        }
-        val d = (proj.radius * 2f).toInt().coerceAtLeast(2)
-        drawImage(
-            image = sphereBitmap,
-            dstOffset = IntOffset((proj.cx - proj.radius).toInt(), (proj.cy - proj.radius).toInt()),
-            dstSize = IntSize(d, d),
-        )
+    if (proj.radius > size.maxDimension * 1.6f) {
+        drawRect(color = sphereColors[0])
         return
     }
-    val center = Offset(proj.cx, proj.cy)
-    val rimBrush = Brush.radialGradient(
-        colors = sphereColors,
-        center = center,
-        radius = proj.radius,
-    )
-    drawCircle(brush = rimBrush, radius = proj.radius, center = center)
-    drawCircle(
-        color = if (isDark) Color(0x446BA4FF) else Color(0x443B6499),
-        radius = proj.radius,
-        center = center,
-        style = Stroke(width = 2.5f),
+    val d = (proj.radius * 2f).toInt().coerceAtLeast(2)
+    drawImage(
+        image = sphereBitmap,
+        dstOffset = IntOffset((proj.cx - proj.radius).toInt(), (proj.cy - proj.radius).toInt()),
+        dstSize = IntSize(d, d),
     )
 }
 
-private fun DrawScope.drawCountryBorders(
+internal fun DrawScope.drawCountryBorders(
     countries: List<CountryBorder>,
     proj: GlobeProjection,
     path: Path,
@@ -455,10 +490,11 @@ private fun DrawScope.drawCountryNames(
     countryCache: MutableMap<String, TextLayoutResult>,
     countryStyle: TextStyle,
     countryColor: Color,
+    scratch: GlobeScratchBuffers,
 ) {
     val minDistSq = 180f * 180f
-    val placedX = FloatArray(countries.size)
-    val placedY = FloatArray(countries.size)
+    val placedX = scratch.countryPlacedX
+    val placedY = scratch.countryPlacedY
     var placedCount = 0
 
     for (i in 0 until countries.size) {
@@ -491,12 +527,42 @@ private fun DrawScope.drawCountryNames(
     }
 }
 
+internal fun DrawScope.drawGlobeDotsOnly(
+    geoGenres: List<GeoGenre>,
+    proj: GlobeProjection,
+    selectedGenre: Genre?,
+    isDark: Boolean,
+    isLowEnd: Boolean,
+    zoom: Float,
+    dotBasePx: Float,
+    dotMesh: DotMeshBuffer,
+) {
+    dotMesh.dotCount = 0
+    val dotRadius = (dotBasePx + zoom * 0.6f).coerceIn(dotBasePx, dotBasePx * 1.75f)
+    val thinDots = isLowEnd && zoom < 2.0f
+    for (i in 0 until geoGenres.size) {
+        val g = geoGenres[i]
+        val isSelected = g.genre == selectedGenre
+        if (thinDots && !isSelected && g.priority % 2 != 0) continue
+        val rz = proj.projectZ(g.ux, g.uy, g.uz)
+        if (rz <= 0.04f) continue
+        val sx = proj.projectX(g.ux, g.uz)
+        val sy = proj.projectY(g.ux, g.uy, g.uz)
+        if (sx < -30f || sx > size.width + 30f || sy < -30f || sy > size.height + 30f) continue
+        val alpha = if (isSelected) 255 else (175f + rz * 80f).toInt().coerceIn(140, 255)
+        val color = if (isDark) g.genre.darkColorArgb else g.genre.lightColorArgb
+        dotMesh.add(sx, sy, if (isSelected) dotRadius * 1.35f else dotRadius, (alpha shl 24) or (color and 0x00FFFFFF))
+    }
+    drawDotMesh(dotMesh)
+}
+
 private fun DrawScope.drawGeoGenreNodes(
     geoGenres: List<GeoGenre>,
     proj: GlobeProjection,
     selectedGenre: Genre?,
     isDark: Boolean,
     showDots: Boolean,
+    showOtherLabels: Boolean,
     isLowEnd: Boolean,
     zoom: Float,
     dotBasePx: Float,
@@ -506,6 +572,7 @@ private fun DrawScope.drawGeoGenreNodes(
     labelStyle: TextStyle,
     dotMesh: DotMeshBuffer,
     labelShownFlags: BooleanArray,
+    scratch: GlobeScratchBuffers,
     onBeforeLabels: () -> Unit = {},
 ) {
     if (geoGenres.isEmpty()) return
@@ -517,12 +584,12 @@ private fun DrawScope.drawGeoGenreNodes(
         zoom >= 4.0f -> 120
         else -> 48
     }
-    val placedIndices = IntArray(maxLabels)
-    val placedX = FloatArray(maxLabels)
-    val placedY = FloatArray(maxLabels)
-    val placedHalfW = FloatArray(maxLabels)
-    val placedRz = FloatArray(maxLabels)
-    val placedAlpha = FloatArray(maxLabels)
+    val placedIndices = scratch.placedIndices
+    val placedX = scratch.placedX
+    val placedY = scratch.placedY
+    val placedHalfW = scratch.placedHalfW
+    val placedRz = scratch.placedRz
+    val placedAlpha = scratch.placedAlpha
     var placedCount = 0
     var selectedIdx = -1
 
@@ -548,7 +615,7 @@ private fun DrawScope.drawGeoGenreNodes(
         }
     }
 
-    if (zoom >= 3.0f) {
+    if (showOtherLabels && zoom >= 3.0f) {
         for (i in 0 until geoGenres.size) {
             if (placedCount >= maxLabels) break
             if (i == selectedIdx) continue
