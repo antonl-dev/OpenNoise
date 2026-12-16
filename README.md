@@ -58,4 +58,23 @@ Genre coordinates and colors are sourced from the open-source [EveryNoise-Watch]
 ```
 
 ### iOS (macOS + Xcode)
-Open `iosApp/iosApp.xcodeproj` in Xcode, or build an unsigned `.ipa` via `xcodebuild` (see [`.github/workflows/ios-ipa.yml`](.github/workflows/ios-ipa.yml)).
+Open `iosApp/iosApp.xcodeproj` in Xcode, or build an unsigned `OpenNoise.ipa` from the terminal (see also [`.github/workflows/ios-ipa.yml`](.github/workflows/ios-ipa.yml)):
+```bash
+# 1. Build the Kotlin/Native shared.framework for arm64 iOS
+./gradlew :shared:linkReleaseFrameworkIosArm64
+
+# 2. Build the unsigned .app (using -target avoids requiring a connected device/simulator runtime)
+xcodebuild -project iosApp/iosApp.xcodeproj \
+  -target iosApp \
+  -configuration Release \
+  -sdk iphoneos \
+  SYMROOT="$PWD/build/iosOut" \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  build
+
+# 3. Package into OpenNoise.ipa
+rm -rf build/Payload OpenNoise.ipa
+mkdir -p build/Payload
+cp -R build/iosOut/Release-iphoneos/OpenNoise.app build/Payload/
+(cd build && zip -r -y ../OpenNoise.ipa Payload)
+```
