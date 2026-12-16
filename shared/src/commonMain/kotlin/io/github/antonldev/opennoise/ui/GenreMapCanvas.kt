@@ -54,6 +54,7 @@ import io.github.antonldev.opennoise.model.Genre
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -98,8 +99,6 @@ fun GenreMapCanvas(
     val latestGenres by rememberUpdatedState(genres)
     val latestOnSelectGenre by rememberUpdatedState(onSelectGenre)
 
-    FlyToTargetEffect(camera = camera, cameraTarget = cameraTarget, isLowEnd = isLowEnd, onFlyFinished = onFlyFinished)
-
     val textMeasurer = rememberTextMeasurer()
     val textCache = remember(baseTextSizePx) { HashMap<String, TextLayoutResult>(256) }
     val baseStyle = remember(baseTextSizePx, density) {
@@ -112,6 +111,13 @@ fun GenreMapCanvas(
     val dotCloudBitmap by produceState<ImageBitmap?>(initialValue = null, genres, isDark, bmpScale) {
         value = if (genres.isEmpty()) null else withContext(Dispatchers.Default) { buildDotCloudBitmap(genres, isDark, bmpScale) }
     }
+    FlyToTargetEffect(
+        camera = camera,
+        cameraTarget = cameraTarget,
+        isReady = dotCloudBitmap != null,
+        isLowEnd = isLowEnd,
+        onFlyFinished = onFlyFinished,
+    )
     val sortedLowZoom = remember(lowZoomGenres) { lowZoomGenres.sortedBy { it.minScale } }
     val dotMesh = remember(genres.size) { DotMeshBuffer(genres.size.coerceAtLeast(1)) }
 
@@ -155,17 +161,31 @@ fun GenreMapCanvas(
             ((0.24f - camera.scale) / 0.10f).coerceIn(0f, 1f)
         }
         val cloudBmp = dotCloudBitmap
-        if (showBackgroundDots && cloudBlend > 0.02f && cloudBmp != null) {
-            drawImage(
-                image = cloudBmp,
-                dstOffset = IntOffset(camera.offsetX.roundToInt(), camera.offsetY.roundToInt()),
-                dstSize = IntSize(
-                    (GenreRepository.WORLD_WIDTH * camera.scale).roundToInt().coerceAtLeast(1),
-                    (GenreRepository.WORLD_HEIGHT * camera.scale).roundToInt().coerceAtLeast(1),
-                ),
-                alpha = cloudBlend,
-                filterQuality = FilterQuality.Low,
-            )
+        if (showBackgroundDots && cloudBlend > 0.02f) {
+            if (cloudBmp != null) {
+                drawImage(
+                    image = cloudBmp,
+                    dstOffset = IntOffset(camera.offsetX.roundToInt(), camera.offsetY.roundToInt()),
+                    dstSize = IntSize(
+                        (GenreRepository.WORLD_WIDTH * camera.scale).roundToInt().coerceAtLeast(1),
+                        (GenreRepository.WORLD_HEIGHT * camera.scale).roundToInt().coerceAtLeast(1),
+                    ),
+                    alpha = cloudBlend,
+                    filterQuality = FilterQuality.Low,
+                )
+            } else {
+                dotMesh.dotCount = 0
+                val dotAlpha = (cloudBlend * 220f).toInt().coerceIn(0, 255) shl 24
+                val fallbackRadius = (8.5f * (camera.scale / 0.1f)).coerceIn(4.0f, 8.5f)
+                for (i in 0 until genres.size) {
+                    val g = genres[i]
+                    val sx = g.x * camera.scale + camera.offsetX
+                    val sy = g.y * camera.scale + camera.offsetY
+                    val c = if (isDark) g.darkColorArgb else g.lightColorArgb
+                    dotMesh.add(sx, sy, fallbackRadius, dotAlpha or (c and 0x00FFFFFF))
+                }
+                drawDotMesh(dotMesh)
+            }
         }
         if (camera.scale < 0.24f) {
             drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
@@ -190,14 +210,22 @@ fun GenreMapCanvas(
 private fun FlyToTargetEffect(
     camera: MapCameraState,
     cameraTarget: OpenNoiseViewModel.CameraTarget?,
+    isReady: Boolean,
     isLowEnd: Boolean,
     onFlyFinished: () -> Unit,
 ) {
-    LaunchedEffect(cameraTarget, camera.canvasSize) {
+    var isFirstFlight by remember { mutableStateOf(true) }
+    LaunchedEffect(cameraTarget, camera.canvasSize, isReady) {
+        if (!isReady) return@LaunchedEffect
         val target = cameraTarget?.genre ?: return@LaunchedEffect
         if (camera.canvasSize.width == 0 || camera.canvasSize.height == 0) return@LaunchedEffect
 
+        if (isFirstFlight) {
+            isFirstFlight = false
+            delay(STARTUP_SETTLE_MS)
+        }
         camera.flingJob?.cancel()
+        val wasInitialOverview = camera.scale < 0.20f
         val halfW = camera.canvasSize.width / 2f
         val halfH = camera.canvasSize.height / 2f
         val startScale = camera.scale
@@ -214,7 +242,8 @@ private fun FlyToTargetEffect(
         val dist = hypot(target.x - startWorldX, target.y - startWorldY)
         val dipFactor = (dist / 6000f).coerceIn(0f, 1f)
         val midScale = (minOf(startScale, endScale) * (1f - 0.58f * dipFactor)).coerceAtLeast(0.24f)
-        val durationMs = (1100 + (dist / 16f).toInt()).coerceIn(1100, 2100)
+        val baseDuration = (1100 + (dist / 16f).toInt()).coerceIn(1100, 2100)
+        val durationMs = if (wasInitialOverview) maxOf(baseDuration, STARTUP_FLY_DURATION_MS) else baseDuration
 
         camera.flyProgress.snapTo(0f)
         camera.flingJob = launch {
@@ -520,3 +549,6 @@ private fun buildDotCloudBitmap(genres: List<Genre>, isDark: Boolean, bmpScale: 
     }
     return bitmap
 }
+
+private const val STARTUP_SETTLE_MS = 180L
+private const val STARTUP_FLY_DURATION_MS = 1950
