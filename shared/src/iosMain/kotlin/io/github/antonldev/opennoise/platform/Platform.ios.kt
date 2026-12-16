@@ -13,10 +13,17 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image
 import platform.AVFAudio.AVAudioPlayer
@@ -75,15 +82,40 @@ actual class PlatformPreferences actual constructor() {
 
 @OptIn(ExperimentalForeignApi::class)
 actual class PlatformAudioPlayer actual constructor() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var progressJob: Job? = null
     private var audioPlayer: AVAudioPlayer? = null
     private var activeToken: Long = 0
     private val _isPlaying = MutableStateFlow(false)
     actual val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+    private val _progress = MutableStateFlow(0f)
+    actual val progress: StateFlow<Float> = _progress.asStateFlow()
 
     private val delegate = object : NSObject(), AVAudioPlayerDelegateProtocol {
         override fun audioPlayerDidFinishPlaying(player: AVAudioPlayer, successfully: Boolean) {
             _isPlaying.value = false
+            _progress.value = 0f
+            stopProgressLoop()
         }
+    }
+
+    private fun startProgressLoop() {
+        if (progressJob?.isActive == true) return
+        progressJob = scope.launch {
+            while (isActive) {
+                val player = audioPlayer
+                val dur = player?.duration ?: 0.0
+                if (player != null && dur > 0.0) {
+                    _progress.value = (player.currentTime / dur).toFloat().coerceIn(0f, 1f)
+                }
+                delay(PROGRESS_POLL_MS)
+            }
+        }
+    }
+
+    private fun stopProgressLoop() {
+        progressJob?.cancel()
+        progressJob = null
     }
 
     private fun activateAudioSession() {
@@ -110,7 +142,9 @@ actual class PlatformAudioPlayer actual constructor() {
                 player.prepareToPlay()
                 audioPlayer = player
                 if (autoPlay) {
-                    _isPlaying.value = player.play()
+                    val started = player.play()
+                    _isPlaying.value = started
+                    if (started) startProgressLoop()
                 } else {
                     _isPlaying.value = false
                 }
@@ -123,21 +157,41 @@ actual class PlatformAudioPlayer actual constructor() {
         if (_isPlaying.value) {
             player.pause()
             _isPlaying.value = false
+            stopProgressLoop()
         } else {
             activateAudioSession()
-            _isPlaying.value = player.play()
+            val started = player.play()
+            _isPlaying.value = started
+            if (started) startProgressLoop()
+        }
+    }
+
+    actual fun seekToFraction(fraction: Float) {
+        val player = audioPlayer ?: return
+        val dur = player.duration
+        if (dur > 0.0) {
+            val clamped = fraction.coerceIn(0f, 1f)
+            player.currentTime = dur * clamped.toDouble()
+            _progress.value = clamped
         }
     }
 
     actual fun stop() {
         activeToken++
+        stopProgressLoop()
         audioPlayer?.stop()
         audioPlayer = null
         _isPlaying.value = false
+        _progress.value = 0f
     }
 
     actual fun release() {
         stop()
+        scope.cancel()
+    }
+
+    private companion object {
+        const val PROGRESS_POLL_MS = 32L
     }
 }
 

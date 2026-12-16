@@ -1,10 +1,16 @@
 package io.github.antonldev.opennoise.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +101,7 @@ fun MiniPlayerOverlay(
     val previewTracks by viewModel.previewTracks.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
+    val playbackProgress by viewModel.playbackProgress.collectAsState()
 
     val content: @Composable () -> Unit = {
         selectedGenre?.let { genre ->
@@ -103,6 +114,8 @@ fun MiniPlayerOverlay(
                 trackCount = previewTracks.size,
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
+                playbackProgress = playbackProgress,
+                onSeek = viewModel::seekPreviewTo,
                 onToggleFavorite = { viewModel.toggleFavorite(genre) },
                 onCenterGenre = {
                     if (isOnGlobe) {
@@ -148,6 +161,8 @@ private fun GenrePreviewCard(
     trackCount: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
+    playbackProgress: Float,
+    onSeek: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
     onCenterGenre: () -> Unit,
     onSelectNearby: (Genre) -> Unit,
@@ -188,6 +203,8 @@ private fun GenrePreviewCard(
             trackCount = trackCount,
             isLoading = isLoading,
             isPlaying = isPlaying,
+            playbackProgress = playbackProgress,
+            onSeek = onSeek,
             isFavorite = isFavorite,
             hasNearby = nearbyGenres.isNotEmpty(),
             hasMultipleClients = pickerClients.size > 1,
@@ -348,6 +365,8 @@ private fun CompactPlayerCard(
     trackCount: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
+    playbackProgress: Float,
+    onSeek: (Float) -> Unit,
     isFavorite: Boolean,
     hasNearby: Boolean,
     hasMultipleClients: Boolean,
@@ -368,62 +387,75 @@ private fun CompactPlayerCard(
     var showMenu by remember { mutableStateOf(false) }
 
     val cardContent: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Color(genre.colorArgb).copy(alpha = 0.25f)),
-            ) {
-                if (artwork != null) {
-                    Image(bitmap = artwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Color(genre.colorArgb).copy(alpha = 0.25f)),
+                ) {
+                    if (artwork != null) {
+                        Image(bitmap = artwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = previewTrack?.trackName ?: genre.name,
+                        color = onSurface,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            isLoading -> "Loading preview..."
+                            previewTrack != null -> previewTrack.artistName
+                            else -> "No preview available"
+                        },
+                        color = onSurfaceSubtle,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TransportControlsRow(
+                        genre = genre,
+                        isFavorite = isFavorite,
+                        isLoading = isLoading,
+                        isPlaying = isPlaying,
+                        canSkip = trackCount > 1,
+                        onToggleFavorite = onToggleFavorite,
+                        onPreviousTrack = onPreviousTrack,
+                        onTogglePlay = onTogglePlay,
+                        onNextTrack = onNextTrack,
+                        onMoreClick = { showMenu = true },
+                        moreMenu = {
+                            PlayerMoreMenu(
+                                expanded = showMenu,
+                                hasNearby = hasNearby,
+                                hasMultipleClients = hasMultipleClients,
+                                searchGenreLabel = searchGenreLabel,
+                                onDismiss = { showMenu = false },
+                                onShowNearby = { showMenu = false; onShowNearby() },
+                                onSearchGenre = { showMenu = false; onSearchGenre() },
+                                onSwitchApp = { showMenu = false; onSwitchApp() },
+                                onClose = { showMenu = false; onClose() },
+                            )
+                        },
+                    )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = previewTrack?.trackName ?: genre.name,
-                    color = onSurface,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = when {
-                        isLoading -> "Loading preview..."
-                        previewTrack != null -> previewTrack.artistName
-                        else -> "No preview available"
-                    },
-                    color = onSurfaceSubtle,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TransportControlsRow(
-                    genre = genre,
-                    isFavorite = isFavorite,
-                    isLoading = isLoading,
-                    isPlaying = isPlaying,
-                    canSkip = trackCount > 1,
-                    onToggleFavorite = onToggleFavorite,
-                    onPreviousTrack = onPreviousTrack,
-                    onTogglePlay = onTogglePlay,
-                    onNextTrack = onNextTrack,
-                    onMoreClick = { showMenu = true },
-                    moreMenu = {
-                        PlayerMoreMenu(
-                            expanded = showMenu,
-                            hasNearby = hasNearby,
-                            hasMultipleClients = hasMultipleClients,
-                            searchGenreLabel = searchGenreLabel,
-                            onDismiss = { showMenu = false },
-                            onShowNearby = { showMenu = false; onShowNearby() },
-                            onSearchGenre = { showMenu = false; onSearchGenre() },
-                            onSwitchApp = { showMenu = false; onSwitchApp() },
-                            onClose = { showMenu = false; onClose() },
-                        )
-                    },
+            if (previewTrack != null) {
+                val barColor = if (isDark) Color.White else onSurface
+                SeekableProgressLine(
+                    progress = playbackProgress,
+                    accentColor = barColor,
+                    trackColor = barColor.copy(alpha = 0.18f),
+                    enabled = !isLoading,
+                    onSeek = onSeek,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
@@ -445,6 +477,75 @@ private fun CompactPlayerCard(
             modifier = Modifier.fillMaxWidth(),
             content = cardContent,
         )
+    }
+}
+
+@Composable
+private fun SeekableProgressLine(
+    progress: Float,
+    accentColor: Color,
+    trackColor: Color,
+    enabled: Boolean,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    val barHeight by animateDpAsState(
+        targetValue = if (isScrubbing) 11.dp else 3.5.dp,
+        animationSpec = tween(durationMillis = 140),
+        label = "seekBarHeight",
+    )
+    val smoothProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 60, easing = LinearEasing),
+        label = "seekBarProgress",
+    )
+    val displayFraction = if (isScrubbing) scrubFraction.coerceIn(0f, 1f) else smoothProgress
+
+    Box(
+        contentAlignment = Alignment.BottomStart,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val width = size.width.coerceAtLeast(1).toFloat()
+                    isScrubbing = true
+                    scrubFraction = (down.position.x / width).coerceIn(0f, 1f)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (change.positionChanged()) {
+                            change.consume()
+                            scrubFraction = (change.position.x / width).coerceIn(0f, 1f)
+                        }
+                    }
+                    isScrubbing = false
+                    onSeek(scrubFraction)
+                }
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .background(trackColor),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(displayFraction)
+                    .fillMaxHeight()
+                    .background(accentColor),
+            )
+        }
     }
 }
 

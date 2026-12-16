@@ -173,6 +173,8 @@ private struct MiniPlayerOverlayView: View {
     @Binding var showNearbySheet: Bool
     @Binding var showClientPicker: Bool
     let onShowToast: (String) -> Void
+    @State private var isScrubbing = false
+    @State private var scrubFraction: CGFloat = 0
 
     private var pickerClients: [MusicClient] {
         let installed = store.state.installedClients
@@ -266,30 +268,76 @@ private struct MiniPlayerOverlayView: View {
     }
 
     private var playerCard: some View {
-        HStack(spacing: 12) {
-            artworkView
-                .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 12) {
+                artworkView
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(store.state.previewTrack?.trackName ?? genre.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.state.previewTrack?.trackName ?? genre.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
 
-                Text(subtitleText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    Text(subtitleText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
 
-                transportRow
+                    transportRow
+                }
+            }
+            .padding(10)
+
+            if store.state.previewTrack != nil {
+                seekableProgressLine
             }
         }
-        .padding(10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
         )
+    }
+
+    private var seekableProgressLine: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let progress = isScrubbing
+                ? scrubFraction
+                : CGFloat(min(max(store.state.playbackProgress, 0), 1))
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                ZStack(alignment: .leading) {
+                    Color.primary.opacity(0.18)
+                    Color.primary
+                        .frame(width: width * progress)
+                        .animation(isScrubbing ? nil : .linear(duration: 0.06), value: progress)
+                }
+                .frame(height: isScrubbing ? 11 : 3.5)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !isScrubbing {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                isScrubbing = true
+                            }
+                        }
+                        scrubFraction = min(max(value.location.x / width, 0), 1)
+                    }
+                    .onEnded { value in
+                        let finalFraction = min(max(value.location.x / width, 0), 1)
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            isScrubbing = false
+                        }
+                        store.bridge.seekPreviewTo(fraction: Float(finalFraction))
+                    }
+            )
+        }
+        .frame(height: 16)
     }
 
     private var transportRow: some View {

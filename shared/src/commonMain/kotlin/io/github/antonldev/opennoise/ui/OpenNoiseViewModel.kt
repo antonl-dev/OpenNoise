@@ -135,6 +135,7 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
     val isLoadingPreview: StateFlow<Boolean> = _isLoadingPreview.asStateFlow()
 
     val isPlaying: StateFlow<Boolean> = audioPlayer.isPlaying
+    val playbackProgress: StateFlow<Float> = audioPlayer.progress
 
     private var previewJob: Job? = null
     private var nearbyJob: Job? = null
@@ -246,6 +247,10 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.1") {
 
     fun togglePlayPause() {
         audioPlayer.togglePlayPause()
+    }
+
+    fun seekPreviewTo(fraction: Float) {
+        audioPlayer.seekToFraction(fraction)
     }
 
     fun clearSelection() {

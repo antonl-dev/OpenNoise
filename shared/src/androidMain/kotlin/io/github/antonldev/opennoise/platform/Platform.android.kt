@@ -28,10 +28,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.antonldev.opennoise.model.MusicClient
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -67,6 +74,9 @@ actual class PlatformPreferences actual constructor() {
 }
 
 actual class PlatformAudioPlayer actual constructor() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var progressJob: Job? = null
+
     private val player = ExoPlayer.Builder(AndroidPlatformContext.requireContext()).build().apply {
         setAudioAttributes(
             AudioAttributes.Builder()
@@ -78,11 +88,14 @@ actual class PlatformAudioPlayer actual constructor() {
         addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 _isPlaying.value = playing
+                if (playing) startProgressLoop() else stopProgressLoop()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     _isPlaying.value = false
+                    _progress.value = 0f
+                    stopProgressLoop()
                 }
             }
         })
@@ -91,7 +104,30 @@ actual class PlatformAudioPlayer actual constructor() {
     private val _isPlaying = MutableStateFlow(false)
     actual val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    private val _progress = MutableStateFlow(0f)
+    actual val progress: StateFlow<Float> = _progress.asStateFlow()
+
+    private fun startProgressLoop() {
+        if (progressJob?.isActive == true) return
+        progressJob = scope.launch {
+            while (isActive) {
+                val dur = player.duration
+                if (dur > 0L) {
+                    _progress.value = (player.currentPosition.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                }
+                delay(PROGRESS_POLL_MS)
+            }
+        }
+    }
+
+    private fun stopProgressLoop() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
     actual fun playUrl(url: String, autoPlay: Boolean) {
+        stopProgressLoop()
+        _progress.value = 0f
         player.stop()
         player.setMediaItem(MediaItem.fromUri(url))
         player.prepare()
@@ -101,13 +137,31 @@ actual class PlatformAudioPlayer actual constructor() {
     actual fun togglePlayPause() {
         if (player.isPlaying) player.pause() else player.play()
     }
+
+    actual fun seekToFraction(fraction: Float) {
+        val dur = player.duration
+        if (dur > 0L) {
+            val clamped = fraction.coerceIn(0f, 1f)
+            player.seekTo((dur * clamped).toLong())
+            _progress.value = clamped
+        }
+    }
+
     actual fun stop() {
+        stopProgressLoop()
         player.stop()
         _isPlaying.value = false
+        _progress.value = 0f
     }
 
     actual fun release() {
+        stopProgressLoop()
+        scope.cancel()
         player.release()
+    }
+
+    private companion object {
+        const val PROGRESS_POLL_MS = 32L
     }
 }
 

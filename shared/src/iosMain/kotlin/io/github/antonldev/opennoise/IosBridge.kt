@@ -50,6 +50,7 @@ data class IosUiState(
     val previewTrackCount: Int,
     val isLoadingPreview: Boolean,
     val isPlaying: Boolean,
+    val playbackProgress: Float,
     val settings: AppSettings,
     val isLowEndDevice: Boolean,
     val availableUpdateVersion: String?,
@@ -89,6 +90,7 @@ class IosOpenNoiseBridge {
             previewTrackCount = viewModel.previewTracks.value.size,
             isLoadingPreview = viewModel.isLoadingPreview.value,
             isPlaying = viewModel.isPlaying.value,
+            playbackProgress = viewModel.playbackProgress.value,
             settings = viewModel.settings.value,
             isLowEndDevice = viewModel.isLowEndDevice,
             availableUpdateVersion = available?.latestVersion,
@@ -118,6 +120,7 @@ class IosOpenNoiseBridge {
                 viewModel.previewTracks,
                 viewModel.isLoadingPreview,
                 viewModel.isPlaying,
+                viewModel.playbackProgress,
                 viewModel.settings,
                 viewModel.updateState,
                 viewModel.dismissedUpdateVersion,
@@ -165,6 +168,7 @@ class IosOpenNoiseBridge {
     fun jumpToRandomGenre() = viewModel.jumpToRandomGenre(preferGlobe = _isGlobeMode.value)
     fun toggleFavorite(genre: Genre) = viewModel.toggleFavorite(genre)
     fun togglePlayPause() = viewModel.togglePlayPause()
+    fun seekPreviewTo(fraction: Float) = viewModel.seekPreviewTo(fraction)
     fun previousTrack() = viewModel.previousTrack()
     fun nextTrack() = viewModel.nextTrack()
     fun updateEraFilter(era: EraFilter) = viewModel.updateEraFilter(era)
