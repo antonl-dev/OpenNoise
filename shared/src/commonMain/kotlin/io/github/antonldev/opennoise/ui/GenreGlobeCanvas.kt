@@ -57,7 +57,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -234,27 +236,37 @@ private fun GlobeFlyToTargetEffect(
         val target = targetGenre?.let { sel -> geoGenres.firstOrNull { it.genre.name == sel.name } } ?: return@LaunchedEffect
         val startLat = camera.rotLatDeg
         val startLon = camera.rotLonDeg
-        val startZoom = camera.zoom
-        val endZoom = startZoom.coerceIn(5.5f, 12.0f)
+        val startZoom = camera.zoom.coerceAtLeast(0.1f)
+        val endZoom = startZoom.coerceIn(9.0f, 14.0f)
+        val targetLat = target.lat.coerceIn(-80f, 80f)
+        val deltaLon = normalizeDeg(target.lon - startLon)
         camera.flingJob?.cancel()
         if (isLowEnd) {
-            camera.rotLatDeg = target.lat.coerceIn(-80f, 80f)
+            camera.rotLatDeg = targetLat
             camera.rotLonDeg = normalizeDeg(target.lon)
             camera.zoom = endZoom
             onFlyFinished()
             return@LaunchedEffect
         }
-        val deltaLon = normalizeDeg(target.lon - startLon)
+        val angDist = hypot(targetLat - startLat, deltaLon)
+        val dipFactor = (angDist / 60f).coerceIn(0.35f, 1f)
+        val midZoom = (minOf(startZoom, endZoom) * (1f - 0.90f * dipFactor)).coerceIn(1.05f, 3.2f)
+        val logStart = ln(startZoom)
+        val logMid = ln(midZoom)
+        val logEnd = ln(endZoom)
+        val durationMs = (1400 + (angDist * 6f).toInt()).coerceIn(1400, 2400)
         camera.flyProgress.snapTo(0f)
         camera.flingJob = launch {
             try {
                 camera.flyProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 1050, easing = CubicBezierEasing(0.35f, 0f, 0.20f, 1f)),
+                    animationSpec = tween(durationMillis = durationMs, easing = CubicBezierEasing(0.35f, 0f, 0.20f, 1f)),
                 ) {
-                    camera.rotLatDeg = startLat + (target.lat.coerceIn(-80f, 80f) - startLat) * value
-                    camera.rotLonDeg = normalizeDeg(startLon + deltaLon * value)
-                    camera.zoom = startZoom + (endZoom - startZoom) * value
+                    val t = value
+                    val inv = 1f - t
+                    camera.rotLatDeg = startLat + (targetLat - startLat) * t
+                    camera.rotLonDeg = normalizeDeg(startLon + deltaLon * t)
+                    camera.zoom = exp(inv * inv * logStart + 2f * inv * t * logMid + t * t * logEnd)
                 }
             } finally {
                 onFlyFinished()
