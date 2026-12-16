@@ -1,0 +1,34 @@
+included:
+  - iosApp/iosApp
+
+disabled_rules:
+  - trailing_comma
+
+line_length:
+  warning: 130
+  error: 160
+
+function_body_length:
+  warning: 60
+  error: 100
+
+cyclomatic_complexity:
+  warning: 15
+  error: 25
+
+type_body_length:
+  warning: 300
+  error: 450
+
+file_length:
+  warning: 450
+  error: 600
+
+identifier_name:
+  min_length: 2
+  excluded:
+    - i
+    - x
+    - y
+    - id
+    - to
