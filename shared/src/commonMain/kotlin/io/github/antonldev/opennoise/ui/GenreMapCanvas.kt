@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -113,6 +114,13 @@ fun GenreMapCanvas(
     }
     val sortedLowZoom = remember(lowZoomGenres) { lowZoomGenres.sortedBy { it.minScale } }
     val dotMesh = remember(genres.size) { DotMeshBuffer(genres.size.coerceAtLeast(1)) }
+
+    LaunchedEffect(genres, baseStyle) {
+        for (i in 0 until genres.size) {
+            measureCached(textMeasurer, textCache, genres[i].name, baseStyle)
+            if ((i + 1) % 20 == 0) yield()
+        }
+    }
 
     Canvas(
         modifier = modifier
