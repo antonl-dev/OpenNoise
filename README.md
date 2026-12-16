@@ -1,7 +1,7 @@
 <div align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="128" alt="OpenNoise Icon" />
   <h1>OpenNoise</h1>
-  <p>An open-source (GPL-3.0) Android music genre discovery app inspired by <a href="https://everynoise.com">Every Noise at Once</a>.</p>
+  <p>An open-source (GPL-3.0) music genre discovery app for <strong>Android</strong> and <strong>iOS (Beta)</strong>, inspired by <a href="https://everynoise.com">Every Noise at Once</a>.</p>
 </div>
 
 ## Screenshot
@@ -20,7 +20,8 @@
 
 ## Install
 
-### Obtainium (Recommended for Auto-Updates)
+### Android
+#### Obtainium (Recommended for Auto-Updates)
 1. Install [Obtainium](https://obtainium.im/).
 2. Tap **Add App** and paste:
    ```
@@ -28,22 +29,33 @@
    ```
    *(Or import [`obtainium.json`](obtainium.json) directly in Obtainium.)*
 
-### Direct APK
+#### Direct APK
 Download the latest signed `app-release.apk` from [GitHub Releases](https://github.com/antonl-dev/OpenNoise/releases).
 
+### iOS (Beta)
+> [!NOTE]
+> iOS support is currently in **Beta** — built with Kotlin Multiplatform + native SwiftUI and distributed as an unsigned `.ipa` for sideloading. Real-device testing has been limited, so bug reports are welcome.
+
+1. Download `OpenNoise.ipa` from [GitHub Releases](https://github.com/antonl-dev/OpenNoise/releases).
+2. Sideload it using **AltStore**, **SideStore**, **Sideloadly**, or **TrollStore**.
+
 ## Tech Stack
-- **Language:** Kotlin
-- **UI:** Jetpack Compose (Material 3) + custom `Canvas` scatter-plot renderer
-- **Audio:** Android `Media3` (`ExoPlayer`)
-- **Static Analysis:** `detekt` (`config/detekt/detekt.yml`)
+- **Shared Core:** Kotlin Multiplatform (`:shared` — genre dataset, 2D map & 3D globe state, audio preview fetching, local persistence)
+- **Android:** Jetpack Compose (Material 3) + `Media3` (`ExoPlayer`)
+- **iOS (Beta):** Native SwiftUI (`iosApp/`) + `AVFoundation`
+- **Static Analysis:** `detekt` (`config/detekt/detekt.yml`) & `swiftlint`
 - **License:** [GNU General Public License v3.0](LICENSE)
 
 ## Data Attribution
 Genre coordinates and colors are sourced from the open-source [EveryNoise-Watch](https://github.com/AyrtonB/EveryNoise-Watch) archive of Glenn McDonald's *Every Noise at Once*. OpenNoise is an independent community project and is not affiliated with Spotify or Every Noise at Once.
 
 ## Building
+### Android
 ```bash
 ./gradlew assembleDebug
 # Or for signed release:
 ./gradlew assembleRelease
 ```
+
+### iOS (macOS + Xcode)
+Open `iosApp/iosApp.xcodeproj` in Xcode, or build an unsigned `.ipa` via `xcodebuild` (see [`.github/workflows/ios-ipa.yml`](.github/workflows/ios-ipa.yml)).
