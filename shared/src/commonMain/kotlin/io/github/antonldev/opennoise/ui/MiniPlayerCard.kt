@@ -1,15 +1,23 @@
 package io.github.antonldev.opennoise.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,8 +53,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +65,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -422,79 +436,132 @@ private fun CompactPlayerCard(
     onShowMenu: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    val isArtworkLoading = isLoading || (previewTrack?.artworkUrl != null && artwork == null)
-    val shimmerActive = !isLowEnd && (isLoading || isArtworkLoading)
-    val artShimmer = if (shimmerActive && isArtworkLoading) {
-        rememberShimmerBrush(Color(genre.colorArgb).copy(alpha = 0.22f), Color(genre.colorArgb).copy(alpha = 0.45f))
-    } else {
-        null
-    }
-    val textShimmer = if (shimmerActive && isLoading) {
-        rememberShimmerBrush(onSurface.copy(alpha = 0.10f), onSurface.copy(alpha = 0.24f))
-    } else {
-        null
-    }
+    val canSkip = trackCount > 1
+    var slideDirection by remember(genre.name) { mutableIntStateOf(1) }
+    var dragOffsetX by remember(genre.name) { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
+    val latestOnNext by rememberUpdatedState(onNextTrack)
+    val latestOnPrevious by rememberUpdatedState(onPreviousTrack)
 
     val cardContent: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .let { mod ->
-                            if (artShimmer != null) mod.background(artShimmer)
-                            else mod.background(Color(genre.colorArgb).copy(alpha = 0.25f))
-                        },
-                ) {
-                    if (artwork != null) {
-                        Image(bitmap = artwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(10.dp)
+                    .pointerInput(canSkip, genre.name) {
+                        if (!canSkip) return@pointerInput
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-120f, 120f)
+                            },
+                            onDragEnd = {
+                                if (kotlin.math.abs(dragOffsetX) > swipeThresholdPx) {
+                                    if (dragOffsetX < 0f) {
+                                        slideDirection = 1
+                                        latestOnNext()
+                                    } else {
+                                        slideDirection = -1
+                                        latestOnPrevious()
+                                    }
+                                }
+                                dragOffsetX = 0f
+                            },
+                            onDragCancel = { dragOffsetX = 0f },
+                        )
+                    },
+            ) {
+                AnimatedContent(
+                    targetState = previewTrack?.previewUrl ?: genre.name,
+                    transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
+                    label = "artworkSlide",
+                    modifier = Modifier.graphicsLayer { translationX = dragOffsetX * 0.25f },
+                ) { _ ->
+                    val slideArtwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
+                    val isArtworkLoading = isLoading || (previewTrack?.artworkUrl != null && slideArtwork == null)
+                    val artShimmer = if (!isLowEnd && isArtworkLoading) {
+                        rememberShimmerBrush(Color(genre.colorArgb).copy(alpha = 0.22f), Color(genre.colorArgb).copy(alpha = 0.45f))
                     } else {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                        null
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .let { mod ->
+                                if (artShimmer != null) mod.background(artShimmer)
+                                else mod.background(Color(genre.colorArgb).copy(alpha = 0.25f))
+                            },
+                    ) {
+                        if (slideArtwork != null) {
+                            Image(bitmap = slideArtwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    if (isLoading && textShimmer != null) {
-                        Box(modifier = Modifier.width(136.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(modifier = Modifier.width(88.dp).height(11.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
-                    } else {
-                        Text(
-                            text = previewTrack?.trackName ?: genre.name,
-                            color = onSurface,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isLoading -> "Loading preview..."
-                                previewTrack != null -> previewTrack.artistName
-                                else -> "No preview available"
-                            },
-                            color = onSurfaceSubtle,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    AnimatedContent(
+                        targetState = Triple(isLoading, previewTrack?.trackName, previewTrack?.artistName),
+                        transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
+                        label = "trackTextSlide",
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = dragOffsetX * 0.25f },
+                    ) { (loading, title, artist) ->
+                        val textShimmer = if (!isLowEnd && loading) {
+                            rememberShimmerBrush(onSurface.copy(alpha = 0.10f), onSurface.copy(alpha = 0.24f))
+                        } else {
+                            null
+                        }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (loading && textShimmer != null) {
+                                Box(modifier = Modifier.width(136.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Box(modifier = Modifier.width(88.dp).height(11.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
+                            } else {
+                                Text(
+                                    text = title ?: genre.name,
+                                    color = onSurface,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = when {
+                                        loading -> "Loading preview..."
+                                        artist != null -> artist
+                                        else -> "No preview available"
+                                    },
+                                    color = onSurfaceSubtle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                     TransportControlsRow(
                         genre = genre,
                         isFavorite = isFavorite,
                         isLoading = isLoading,
                         isPlaying = isPlaying,
-                        canSkip = trackCount > 1,
+                        canSkip = canSkip,
                         onToggleFavorite = onToggleFavorite,
-                        onPreviousTrack = onPreviousTrack,
+                        onPreviousTrack = {
+                            slideDirection = -1
+                            onPreviousTrack()
+                        },
                         onTogglePlay = onTogglePlay,
-                        onNextTrack = onNextTrack,
+                        onNextTrack = {
+                            slideDirection = 1
+                            onNextTrack()
+                        },
                         onMoreClick = onShowMenu,
                     )
                 }
@@ -585,6 +652,16 @@ private fun TransportControlsRow(
             }
         }
     }
+}
+
+private fun trackSlideTransition(direction: Int, isLowEnd: Boolean): ContentTransform {
+    if (isLowEnd) {
+        return fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+    }
+    val duration = 200
+    val enter = slideInHorizontally(animationSpec = tween(duration)) { it * direction / 2 } + fadeIn(tween(duration))
+    val exit = slideOutHorizontally(animationSpec = tween(duration)) { -it * direction / 2 } + fadeOut(tween(duration))
+    return enter togetherWith exit
 }
 
 @Composable
