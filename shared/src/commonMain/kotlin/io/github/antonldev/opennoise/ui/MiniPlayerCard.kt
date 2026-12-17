@@ -3,27 +3,18 @@ package io.github.antonldev.opennoise.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,19 +35,15 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,8 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -539,75 +524,6 @@ private fun CompactPlayerCard(
 }
 
 @Composable
-private fun SeekableProgressLine(
-    progress: Float,
-    accentColor: Color,
-    trackColor: Color,
-    enabled: Boolean,
-    onSeek: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubFraction by remember { mutableFloatStateOf(0f) }
-    val barHeight by animateDpAsState(
-        targetValue = if (isScrubbing) 11.dp else 3.5.dp,
-        animationSpec = tween(durationMillis = 140),
-        label = "seekBarHeight",
-    )
-    val smoothProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 60, easing = LinearEasing),
-        label = "seekBarProgress",
-    )
-    val displayFraction = if (isScrubbing) scrubFraction.coerceIn(0f, 1f) else smoothProgress
-
-    Box(
-        contentAlignment = Alignment.BottomStart,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(16.dp)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    val width = size.width.coerceAtLeast(1).toFloat()
-                    isScrubbing = true
-                    scrubFraction = (down.position.x / width).coerceIn(0f, 1f)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        if (change.positionChanged()) {
-                            change.consume()
-                            scrubFraction = (change.position.x / width).coerceIn(0f, 1f)
-                        }
-                    }
-                    isScrubbing = false
-                    onSeek(scrubFraction)
-                }
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight)
-                .background(trackColor),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(displayFraction)
-                    .fillMaxHeight()
-                    .background(accentColor),
-            )
-        }
-    }
-}
-
-@Composable
 private fun TransportControlsRow(
     genre: Genre,
     isFavorite: Boolean,
@@ -657,136 +573,6 @@ private fun TransportControlsRow(
             }
         }
     }
-}
-
-@Composable
-private fun PlayerMoreMenu(
-    isDark: Boolean,
-    hazeState: HazeState?,
-    hasNearby: Boolean,
-    hasMultipleClients: Boolean,
-    searchGenreLabel: String?,
-    onShowNearby: () -> Unit,
-    onSearchGenre: () -> Unit,
-    onSwitchApp: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val menuContent: @Composable () -> Unit = {
-        Column(modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
-            if (hasNearby) {
-                PlayerMoreMenuItem(label = "Nearby genres", onClick = onShowNearby)
-            }
-            if (searchGenreLabel != null) {
-                PlayerMoreMenuItem(label = searchGenreLabel, onClick = onSearchGenre)
-            }
-            if (hasMultipleClients) {
-                PlayerMoreMenuItem(label = "Switch music app", onClick = onSwitchApp)
-            }
-            PlayerMoreMenuItem(label = "Close player", onClick = onClose)
-        }
-    }
-
-    if (isIosPlatform) {
-        CupertinoGlassSurface(isDark = isDark, shape = RoundedCornerShape(14.dp), content = menuContent)
-    } else {
-        HudGlassSurface(
-            isDark = isDark,
-            shape = RoundedCornerShape(16.dp),
-            fallbackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            hazeState = hazeState,
-            fallbackTonalElevation = 8.dp,
-            fallbackShadowElevation = 8.dp,
-            tintAlpha = if (isDark) 0.52f else 0.66f,
-            content = menuContent,
-        )
-    }
-}
-
-@Composable
-private fun PlayerMoreMenuItem(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NearbyGenresDialog(
-    genreName: String,
-    nearbyGenres: List<Genre>,
-    onDismiss: () -> Unit,
-    onSelect: (Genre) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Near $genreName") },
-        text = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                nearbyGenres.forEach { neighbor ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, Color(neighbor.colorArgb).copy(alpha = 0.55f)),
-                        modifier = Modifier.clickable { onSelect(neighbor) },
-                    ) {
-                        Text(
-                            neighbor.name,
-                            color = Color(neighbor.colorArgb),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun MusicAppPickerDialog(
-    clients: List<MusicClient>,
-    hasInstalled: Boolean,
-    onDismiss: () -> Unit,
-    onPick: (MusicClient) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Open in app") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = if (hasInstalled) "Choose your default music app:" else "No music apps detected (opens in browser):",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-                clients.forEach { client ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onPick(client) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        ClientIcon(client = client, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(client.label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
 }
 
 @Composable
