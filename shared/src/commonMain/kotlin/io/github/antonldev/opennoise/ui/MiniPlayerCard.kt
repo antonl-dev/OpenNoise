@@ -3,6 +3,7 @@ package io.github.antonldev.opennoise.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -508,10 +509,19 @@ private fun CompactPlayerCard(
                                 else mod.background(Color(genre.colorArgb).copy(alpha = 0.25f))
                             },
                     ) {
-                        if (slideArtwork != null) {
-                            Image(bitmap = slideArtwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                        Crossfade(
+                            targetState = slideArtwork,
+                            animationSpec = tween(if (isLowEnd) 0 else 240),
+                            label = "artworkFade",
+                            modifier = Modifier.fillMaxSize(),
+                        ) { bmp ->
+                            if (bmp != null) {
+                                Image(bitmap = bmp, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
+                                }
+                            }
                         }
                     }
                 }
