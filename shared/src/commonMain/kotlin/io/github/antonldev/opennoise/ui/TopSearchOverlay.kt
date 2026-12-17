@@ -109,11 +109,14 @@ internal fun TopSearchAndEraOverlay(
                 content = searchSurfaceContent,
             )
         }
-        if (searchResults.isNotEmpty()) {
-            TopGenreDropdown(genres = searchResults, palette = palette, hazeState = hazeState, onSelect = onSelectGenreFromTop)
-        } else if (showHistory) {
-            HistoryPillsStrip(genres = historyGenres, palette = palette, hazeState = hazeState, onSelect = onSelectGenreFromTop)
-        }
+        TopGenreDropdown(genres = searchResults, palette = palette, hazeState = hazeState, onSelect = onSelectGenreFromTop)
+        HistoryPillsStrip(
+            visible = showHistory && searchResults.isEmpty(),
+            genres = historyGenres,
+            palette = palette,
+            hazeState = hazeState,
+            onSelect = onSelectGenreFromTop,
+        )
         EraSelectorStrip(showEraStrip, selectedEra, palette, hazeState, onSelectEra)
     }
 }
@@ -153,47 +156,50 @@ private fun TopGenreDropdown(
 
 @Composable
 private fun HistoryPillsStrip(
+    visible: Boolean,
     genres: List<Genre>,
     palette: ScreenPalette,
     hazeState: HazeState?,
     onSelect: (Genre) -> Unit,
 ) {
-    HudGlassSurface(
-        isDark = palette.isDark,
-        shape = RoundedCornerShape(50),
-        fallbackColor = palette.surfaceElevated,
-        hazeState = hazeState,
-        fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
-        fallbackTonalElevation = 6.dp,
-        fallbackShadowElevation = 6.dp,
-        tintAlpha = if (palette.isDark) 0.48f else 0.62f,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-    ) {
-        if (genres.isEmpty()) {
-            Text(
-                text = "No recently played genres yet",
-                color = palette.secondaryText,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        } else {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                items(genres, key = { it.name }) { genre ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(genre.colorArgb).copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, Color(genre.colorArgb).copy(alpha = 0.55f)),
-                        modifier = Modifier.clickable { onSelect(genre) },
-                    ) {
-                        Text(
-                            text = genre.name,
-                            color = Color(genre.colorArgb),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+    AnimatedVisibility(visible = visible) {
+        HudGlassSurface(
+            isDark = palette.isDark,
+            shape = RoundedCornerShape(50),
+            fallbackColor = palette.surfaceElevated,
+            hazeState = hazeState,
+            fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
+            fallbackTonalElevation = 6.dp,
+            fallbackShadowElevation = 6.dp,
+            tintAlpha = if (palette.isDark) 0.48f else 0.62f,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            if (genres.isEmpty()) {
+                Text(
+                    text = "No recently played genres yet",
+                    color = palette.secondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    items(genres, key = { it.name }) { genre ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(genre.colorArgb).copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color(genre.colorArgb).copy(alpha = 0.55f)),
+                            modifier = Modifier.clickable { onSelect(genre) },
+                        ) {
+                            Text(
+                                text = genre.name,
+                                color = Color(genre.colorArgb),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
