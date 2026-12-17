@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,8 @@ fun MiniPlayerOverlay(
     isGlobeMode: Boolean,
     isLowEnd: Boolean = false,
     hazeState: HazeState? = null,
+    showMoreMenu: Boolean = false,
+    onShowMoreMenuChange: (Boolean) -> Unit = {},
     onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
@@ -129,6 +132,8 @@ fun MiniPlayerOverlay(
                 onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = onOpenClient,
                 hazeState = hazeState,
+                showMenu = showMoreMenu,
+                onShowMenuChange = onShowMoreMenuChange,
             )
         }
     }
@@ -172,16 +177,20 @@ private fun GenrePreviewCard(
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
     hazeState: HazeState?,
+    showMenu: Boolean,
+    onShowMenuChange: (Boolean) -> Unit,
 ) {
     var showAppPicker by remember { mutableStateOf(false) }
     var showNearbyDialog by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
     val pickerClients = installedClients.ifEmpty { MusicClient.entries }
     val activeClient = defaultClient?.takeIf { it in pickerClients } ?: pickerClients.first()
     val songQuery = previewTrack?.let { "${it.trackName} ${it.artistName}" } ?: genre.name
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+        ) {
             ActionChipsRow(
                 genre = genre,
                 activeClient = activeClient,
@@ -212,7 +221,7 @@ private fun GenrePreviewCard(
                 onPreviousTrack = onPreviousTrack,
                 onTogglePlay = onTogglePlay,
                 onNextTrack = onNextTrack,
-                onShowMenu = { showMenu = !showMenu },
+                onShowMenu = { onShowMenuChange(!showMenu) },
                 onClose = onClose,
             )
         }
@@ -221,24 +230,27 @@ private fun GenrePreviewCard(
             visible = showMenu,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 52.dp, end = 4.dp),
+                .padding(bottom = 48.dp, end = 4.dp),
         ) {
-            PlayerMoreMenu(
-                isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
-                hazeState = hazeState,
-                hasNearby = nearbyGenres.isNotEmpty(),
-                hasMultipleClients = pickerClients.size > 1,
-                searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
-                onShowNearby = { showMenu = false; showNearbyDialog = true },
-                onSearchGenre = { showMenu = false; onOpenClient(activeClient, genre.name) },
-                onSwitchApp = { showMenu = false; showAppPicker = true },
-                onClose = { showMenu = false; onClose() },
-            )
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(modifier = Modifier.clickable(interactionSource = scrimInteraction, indication = null) { }) {
+                PlayerMoreMenu(
+                    isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                    hazeState = hazeState,
+                    hasNearby = nearbyGenres.isNotEmpty(),
+                    hasMultipleClients = pickerClients.size > 1,
+                    searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
+                    onShowNearby = { onShowMenuChange(false); showNearbyDialog = true },
+                    onSearchGenre = { onShowMenuChange(false); onOpenClient(activeClient, genre.name) },
+                    onSwitchApp = { onShowMenuChange(false); showAppPicker = true },
+                    onClose = { onShowMenuChange(false); onClose() },
+                )
+            }
         }
     }
 
     LaunchedEffect(genre.name, isGlobeMode) {
-        showMenu = false
+        onShowMenuChange(false)
     }
 
     if (showAppPicker) {

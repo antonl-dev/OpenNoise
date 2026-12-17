@@ -1,6 +1,8 @@
 package io.github.antonldev.opennoise.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +92,7 @@ fun OpenNoiseScreen(
 
     var activeTab by remember { mutableStateOf(NavTab.MAP) }
     var showHistory by remember { mutableStateOf(false) }
+    var showPlayerMenu by remember { mutableStateOf(false) }
     var isGlobeMode by remember { mutableStateOf(false) }
     val effectiveLowEnd = when (settings.performanceMode) {
         PerformanceMode.AUTO -> viewModel.isLowEndDevice
@@ -244,6 +247,15 @@ fun OpenNoiseScreen(
                 }
             }
 
+            if (showPlayerMenu) {
+                val dismissInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(interactionSource = dismissInteraction, indication = null) { showPlayerMenu = false },
+                )
+            }
+
             MiniPlayerOverlay(
                 viewModel = viewModel,
                 selectedGenre = selectedGenre,
@@ -253,6 +265,8 @@ fun OpenNoiseScreen(
                 isGlobeMode = isGlobeMode,
                 isLowEnd = effectiveLowEnd,
                 hazeState = activeHazeState,
+                showMoreMenu = showPlayerMenu,
+                onShowMoreMenuChange = { showPlayerMenu = it },
                 onToggleGlobe = {
                     val nextGlobe = !isGlobeMode
                     isGlobeMode = nextGlobe
