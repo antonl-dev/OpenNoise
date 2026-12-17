@@ -32,6 +32,7 @@ kotlin {
             implementation(compose.ui)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.haze)
         }
         androidMain.dependencies {
             implementation(libs.androidx.core.ktx)

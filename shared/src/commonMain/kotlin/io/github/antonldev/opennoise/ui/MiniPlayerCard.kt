@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,8 +42,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewTrack
@@ -89,6 +89,7 @@ fun MiniPlayerOverlay(
     defaultClient: MusicClient?,
     isGlobeMode: Boolean,
     isLowEnd: Boolean = false,
+    hazeState: HazeState? = null,
     onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
@@ -137,6 +138,7 @@ fun MiniPlayerOverlay(
                 onToggleGlobe = onToggleGlobe,
                 onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = onOpenClient,
+                hazeState = hazeState,
             )
         }
     }
@@ -178,46 +180,73 @@ private fun GenrePreviewCard(
     onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
+    hazeState: HazeState?,
 ) {
     var showAppPicker by remember { mutableStateOf(false) }
     var showNearbyDialog by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     val pickerClients = installedClients.ifEmpty { MusicClient.entries }
     val activeClient = defaultClient?.takeIf { it in pickerClients } ?: pickerClients.first()
     val songQuery = previewTrack?.let { "${it.trackName} ${it.artistName}" } ?: genre.name
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        ActionChipsRow(
-            genre = genre,
-            activeClient = activeClient,
-            isGlobeMode = isGlobeMode,
-            isOnGlobe = isOnGlobe,
-            onToggleGlobe = onToggleGlobe,
-            onCenterGenre = onCenterGenre,
-            onOpenAppClick = { onOpenClient(activeClient, songQuery) },
-            onRandomGenre = onRandomGenre,
-        )
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            ActionChipsRow(
+                genre = genre,
+                activeClient = activeClient,
+                isGlobeMode = isGlobeMode,
+                isOnGlobe = isOnGlobe,
+                hazeState = hazeState,
+                onToggleGlobe = onToggleGlobe,
+                onCenterGenre = onCenterGenre,
+                onOpenAppClick = { onOpenClient(activeClient, songQuery) },
+                onRandomGenre = onRandomGenre,
+            )
 
-        CompactPlayerCard(
-            genre = genre,
-            previewTrack = previewTrack,
-            trackCount = trackCount,
-            isLoading = isLoading,
-            isPlaying = isPlaying,
-            playbackProgress = playbackProgress,
-            onSeek = onSeek,
-            isFavorite = isFavorite,
-            hasNearby = nearbyGenres.isNotEmpty(),
-            hasMultipleClients = pickerClients.size > 1,
-            searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
-            onToggleFavorite = onToggleFavorite,
-            onPreviousTrack = onPreviousTrack,
-            onTogglePlay = onTogglePlay,
-            onNextTrack = onNextTrack,
-            onShowNearby = { showNearbyDialog = true },
-            onSearchGenre = { onOpenClient(activeClient, genre.name) },
-            onSwitchApp = { showAppPicker = true },
-            onClose = onClose,
-        )
+            CompactPlayerCard(
+                genre = genre,
+                previewTrack = previewTrack,
+                trackCount = trackCount,
+                isLoading = isLoading,
+                isPlaying = isPlaying,
+                playbackProgress = playbackProgress,
+                onSeek = onSeek,
+                isFavorite = isFavorite,
+                hasNearby = nearbyGenres.isNotEmpty(),
+                hasMultipleClients = pickerClients.size > 1,
+                searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
+                hazeState = hazeState,
+                onToggleFavorite = onToggleFavorite,
+                onPreviousTrack = onPreviousTrack,
+                onTogglePlay = onTogglePlay,
+                onNextTrack = onNextTrack,
+                onShowMenu = { showMenu = !showMenu },
+                onClose = onClose,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showMenu,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 52.dp, end = 4.dp),
+        ) {
+            PlayerMoreMenu(
+                isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                hazeState = hazeState,
+                hasNearby = nearbyGenres.isNotEmpty(),
+                hasMultipleClients = pickerClients.size > 1,
+                searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
+                onShowNearby = { showMenu = false; showNearbyDialog = true },
+                onSearchGenre = { showMenu = false; onOpenClient(activeClient, genre.name) },
+                onSwitchApp = { showMenu = false; showAppPicker = true },
+                onClose = { showMenu = false; onClose() },
+            )
+        }
+    }
+
+    LaunchedEffect(genre.name, isGlobeMode) {
+        showMenu = false
     }
 
     if (showAppPicker) {
@@ -252,6 +281,7 @@ private fun ActionChipsRow(
     activeClient: MusicClient,
     isGlobeMode: Boolean,
     isOnGlobe: Boolean,
+    hazeState: HazeState?,
     onToggleGlobe: () -> Unit,
     onCenterGenre: () -> Unit,
     onOpenAppClick: () -> Unit,
@@ -278,6 +308,7 @@ private fun ActionChipsRow(
                 isDark = isDark,
                 shape = RoundedCornerShape(50),
                 pillBg = pillBg,
+                hazeState = hazeState,
                 modifier = Modifier.clickable(onClick = onCenterGenre),
             ) {
                 Row(
@@ -307,6 +338,7 @@ private fun ActionChipsRow(
             isDark = isDark,
             shape = CircleShape,
             pillBg = pillBg,
+            hazeState = hazeState,
             modifier = Modifier.size(42.dp).clickable(onClick = onToggleGlobe),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -317,6 +349,7 @@ private fun ActionChipsRow(
             isDark = isDark,
             shape = CircleShape,
             pillBg = pillBg,
+            hazeState = hazeState,
             modifier = Modifier.size(42.dp).clickable(onClick = onOpenAppClick),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -327,6 +360,7 @@ private fun ActionChipsRow(
             isDark = isDark,
             shape = CircleShape,
             pillBg = pillBg,
+            hazeState = hazeState,
             modifier = Modifier.size(42.dp).clickable(onClick = onRandomGenre),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -341,17 +375,21 @@ private fun PlayerPillSurface(
     isDark: Boolean,
     shape: Shape,
     pillBg: Color,
+    hazeState: HazeState?,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     if (isIosPlatform) {
         CupertinoGlassSurface(isDark = isDark, shape = shape, modifier = modifier, content = content)
     } else {
-        Surface(
+        HudGlassSurface(
+            isDark = isDark,
             shape = shape,
-            color = pillBg,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            fallbackColor = pillBg,
+            hazeState = hazeState,
+            fallbackTonalElevation = 4.dp,
+            fallbackShadowElevation = 4.dp,
+            tintAlpha = if (isDark) 0.42f else 0.56f,
             modifier = modifier,
             content = content,
         )
@@ -371,20 +409,18 @@ private fun CompactPlayerCard(
     hasNearby: Boolean,
     hasMultipleClients: Boolean,
     searchGenreLabel: String?,
+    hazeState: HazeState?,
     onToggleFavorite: () -> Unit,
     onPreviousTrack: () -> Unit,
     onTogglePlay: () -> Unit,
     onNextTrack: () -> Unit,
-    onShowNearby: () -> Unit,
-    onSearchGenre: () -> Unit,
-    onSwitchApp: () -> Unit,
+    onShowMenu: () -> Unit,
     onClose: () -> Unit,
 ) {
     val artwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    var showMenu by remember { mutableStateOf(false) }
 
     val cardContent: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -430,20 +466,7 @@ private fun CompactPlayerCard(
                         onPreviousTrack = onPreviousTrack,
                         onTogglePlay = onTogglePlay,
                         onNextTrack = onNextTrack,
-                        onMoreClick = { showMenu = true },
-                        moreMenu = {
-                            PlayerMoreMenu(
-                                expanded = showMenu,
-                                hasNearby = hasNearby,
-                                hasMultipleClients = hasMultipleClients,
-                                searchGenreLabel = searchGenreLabel,
-                                onDismiss = { showMenu = false },
-                                onShowNearby = { showMenu = false; onShowNearby() },
-                                onSearchGenre = { showMenu = false; onSearchGenre() },
-                                onSwitchApp = { showMenu = false; onSwitchApp() },
-                                onClose = { showMenu = false; onClose() },
-                            )
-                        },
+                        onMoreClick = onShowMenu,
                     )
                 }
             }
@@ -451,7 +474,7 @@ private fun CompactPlayerCard(
                 val barColor = if (isDark) Color.White else onSurface
                 SeekableProgressLine(
                     progress = playbackProgress,
-                    accentColor = barColor,
+                    accentColor = barColor.copy(alpha = 0.75f),
                     trackColor = barColor.copy(alpha = 0.18f),
                     enabled = !isLoading,
                     onSeek = onSeek,
@@ -469,11 +492,14 @@ private fun CompactPlayerCard(
             content = cardContent,
         )
     } else {
-        Surface(
+        HudGlassSurface(
+            isDark = isDark,
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            tonalElevation = 8.dp,
-            shadowElevation = 8.dp,
+            fallbackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            hazeState = hazeState,
+            fallbackTonalElevation = 8.dp,
+            fallbackShadowElevation = 8.dp,
+            tintAlpha = if (isDark) 0.48f else 0.62f,
             modifier = Modifier.fillMaxWidth(),
             content = cardContent,
         )
@@ -561,7 +587,6 @@ private fun TransportControlsRow(
     onTogglePlay: () -> Unit,
     onNextTrack: () -> Unit,
     onMoreClick: () -> Unit,
-    moreMenu: @Composable () -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
@@ -598,35 +623,64 @@ private fun TransportControlsRow(
             IconButton(onClick = onMoreClick, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options", tint = onSurface)
             }
-            moreMenu()
         }
     }
 }
 
 @Composable
 private fun PlayerMoreMenu(
-    expanded: Boolean,
+    isDark: Boolean,
+    hazeState: HazeState?,
     hasNearby: Boolean,
     hasMultipleClients: Boolean,
     searchGenreLabel: String?,
-    onDismiss: () -> Unit,
     onShowNearby: () -> Unit,
     onSearchGenre: () -> Unit,
     onSwitchApp: () -> Unit,
     onClose: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (hasNearby) {
-            DropdownMenuItem(text = { Text("Nearby genres") }, onClick = onShowNearby)
+    val menuContent: @Composable () -> Unit = {
+        Column(modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
+            if (hasNearby) {
+                PlayerMoreMenuItem(label = "Nearby genres", onClick = onShowNearby)
+            }
+            if (searchGenreLabel != null) {
+                PlayerMoreMenuItem(label = searchGenreLabel, onClick = onSearchGenre)
+            }
+            if (hasMultipleClients) {
+                PlayerMoreMenuItem(label = "Switch music app", onClick = onSwitchApp)
+            }
+            PlayerMoreMenuItem(label = "Close player", onClick = onClose)
         }
-        if (searchGenreLabel != null) {
-            DropdownMenuItem(text = { Text(searchGenreLabel) }, onClick = onSearchGenre)
-        }
-        if (hasMultipleClients) {
-            DropdownMenuItem(text = { Text("Switch music app") }, onClick = onSwitchApp)
-        }
-        DropdownMenuItem(text = { Text("Close player") }, onClick = onClose)
     }
+
+    if (isIosPlatform) {
+        CupertinoGlassSurface(isDark = isDark, shape = RoundedCornerShape(14.dp), content = menuContent)
+    } else {
+        HudGlassSurface(
+            isDark = isDark,
+            shape = RoundedCornerShape(16.dp),
+            fallbackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            hazeState = hazeState,
+            fallbackTonalElevation = 8.dp,
+            fallbackShadowElevation = 8.dp,
+            tintAlpha = if (isDark) 0.52f else 0.66f,
+            content = menuContent,
+        )
+    }
+}
+
+@Composable
+private fun PlayerMoreMenuItem(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

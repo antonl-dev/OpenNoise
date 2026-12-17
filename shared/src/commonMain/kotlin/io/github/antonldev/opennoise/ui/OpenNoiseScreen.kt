@@ -48,6 +48,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.TextButton
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import io.github.antonldev.opennoise.data.UpdateState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -153,6 +157,8 @@ fun OpenNoiseScreen(
     val focusManager = LocalFocusManager.current
     val palette = remember(isDark) { buildPalette(isDark) }
     val installedClients = remember { getInstalledMusicClients() }
+    val hazeState = rememberHazeState()
+    val activeHazeState = if (effectiveLowEnd) null else hazeState
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
@@ -164,6 +170,7 @@ fun OpenNoiseScreen(
                     activeTab = activeTab,
                     eraFilter = settings.eraFilter,
                     palette = palette,
+                    hazeState = activeHazeState,
                     onSelectTab = { tab ->
                         focusManager.clearFocus()
                         activeTab = tab
@@ -172,44 +179,47 @@ fun OpenNoiseScreen(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
-            if (isGlobeMode) {
-                GenreGlobeCanvas(
-                    countries = globeCountries,
-                    geoGenres = geoGenres,
-                    selectedGenre = selectedGenre,
-                    cameraTarget = cameraTarget,
-                    isDark = isDark,
-                    showBackgroundDots = settings.showBackgroundDots,
-                    largeLabels = settings.largeLabels,
-                    isLowEnd = effectiveLowEnd,
-                    onFlyFinished = viewModel::onFlyFinished,
-                    onSelectGenre = { genre ->
-                        focusManager.clearFocus()
-                        showHistory = false
-                        viewModel.selectGenre(genre, centerCamera = false)
-                    },
-                )
-            } else {
-                GenreMapCanvas(
-                    genres = genres,
-                    buckets = buckets,
-                    lowZoomGenres = lowZoomGenres,
-                    selectedGenre = selectedGenre,
-                    cameraTarget = cameraTarget,
-                    isDark = isDark,
-                    showBackgroundDots = settings.showBackgroundDots,
-                    largeLabels = settings.largeLabels,
-                    isLowEnd = effectiveLowEnd,
-                    onFlyFinished = viewModel::onFlyFinished,
-                    onSelectGenre = { genre ->
-                        focusManager.clearFocus()
-                        showHistory = false
-                        viewModel.selectGenre(genre, centerCamera = false)
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+                if (isGlobeMode) {
+                    GenreGlobeCanvas(
+                        countries = globeCountries,
+                        geoGenres = geoGenres,
+                        selectedGenre = selectedGenre,
+                        cameraTarget = cameraTarget,
+                        isDark = isDark,
+                        showBackgroundDots = settings.showBackgroundDots,
+                        largeLabels = settings.largeLabels,
+                        isLowEnd = effectiveLowEnd,
+                        onFlyFinished = viewModel::onFlyFinished,
+                        onSelectGenre = { genre ->
+                            focusManager.clearFocus()
+                            showHistory = false
+                            viewModel.selectGenre(genre, centerCamera = false)
+                        },
+                    )
+                } else {
+                    GenreMapCanvas(
+                        genres = genres,
+                        buckets = buckets,
+                        lowZoomGenres = lowZoomGenres,
+                        selectedGenre = selectedGenre,
+                        cameraTarget = cameraTarget,
+                        isDark = isDark,
+                        showBackgroundDots = settings.showBackgroundDots,
+                        largeLabels = settings.largeLabels,
+                        isLowEnd = effectiveLowEnd,
+                        onFlyFinished = viewModel::onFlyFinished,
+                        onSelectGenre = { genre ->
+                            focusManager.clearFocus()
+                            showHistory = false
+                            viewModel.selectGenre(genre, centerCamera = false)
+                        },
+                    )
+                }
             }
 
+            Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
             if (isIosPlatform) {
                 Box(
                     modifier = Modifier
@@ -236,6 +246,7 @@ fun OpenNoiseScreen(
                 showEraStrip = activeTab == NavTab.ERA,
                 selectedEra = settings.eraFilter,
                 palette = palette,
+                hazeState = activeHazeState,
                 onQueryChange = { query ->
                     if (query.isNotEmpty()) showHistory = false
                     viewModel.updateSearchQuery(query)
@@ -296,6 +307,7 @@ fun OpenNoiseScreen(
                 defaultClient = settings.defaultClient,
                 isGlobeMode = isGlobeMode,
                 isLowEnd = effectiveLowEnd,
+                hazeState = activeHazeState,
                 onToggleGlobe = {
                     val nextGlobe = !isGlobeMode
                     isGlobeMode = nextGlobe
@@ -328,6 +340,7 @@ fun OpenNoiseScreen(
                     modifier = Modifier.align(Alignment.CenterStart).navigationBarsPadding().padding(start = 12.dp),
                 )
             }
+        }
         }
         }
 
@@ -382,13 +395,23 @@ private fun OpenNoiseBottomBar(
     activeTab: NavTab,
     eraFilter: EraFilter,
     palette: ScreenPalette,
+    hazeState: HazeState?,
     onSelectTab: (NavTab) -> Unit,
 ) {
     if (isIosPlatform) {
         CupertinoBottomBar(activeTab = activeTab, eraFilter = eraFilter, palette = palette, onSelectTab = onSelectTab)
         return
     }
-    NavigationBar(containerColor = palette.navBg, contentColor = palette.primaryText) {
+    val navModifier = if (hazeState != null) {
+        Modifier.hazeEffect(state = hazeState, style = hudHazeStyle(isDark = palette.isDark, tintAlpha = if (palette.isDark) 0.64f else 0.74f))
+    } else {
+        Modifier
+    }
+    NavigationBar(
+        containerColor = if (hazeState != null) Color.Transparent else palette.navBg,
+        contentColor = palette.primaryText,
+        modifier = navModifier,
+    ) {
         val itemColors = NavigationBarItemDefaults.colors(
             selectedIconColor = palette.primaryText,
             selectedTextColor = palette.primaryText,
@@ -551,6 +574,7 @@ private fun TopSearchAndEraOverlay(
     showEraStrip: Boolean,
     selectedEra: EraFilter,
     palette: ScreenPalette,
+    hazeState: HazeState?,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
     onToggleHistory: () -> Unit,
@@ -589,22 +613,24 @@ private fun TopSearchAndEraOverlay(
                 searchSurfaceContent()
             }
         } else {
-            Surface(
+            HudGlassSurface(
+                isDark = palette.isDark,
                 shape = RoundedCornerShape(28.dp),
-                color = palette.surfaceElevated,
-                border = BorderStroke(1.dp, palette.dividerColor),
-                tonalElevation = 8.dp,
-                shadowElevation = 6.dp,
-            ) {
-                searchSurfaceContent()
-            }
+                fallbackColor = palette.surfaceElevated,
+                hazeState = hazeState,
+                fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
+                fallbackTonalElevation = 8.dp,
+                fallbackShadowElevation = 6.dp,
+                tintAlpha = if (palette.isDark) 0.46f else 0.60f,
+                content = searchSurfaceContent,
+            )
         }
         if (searchResults.isNotEmpty()) {
-            TopGenreDropdown(genres = searchResults, palette = palette, onSelect = onSelectGenreFromTop)
+            TopGenreDropdown(genres = searchResults, palette = palette, hazeState = hazeState, onSelect = onSelectGenreFromTop)
         } else if (showHistory) {
-            HistoryPillsStrip(genres = historyGenres, palette = palette, onSelect = onSelectGenreFromTop)
+            HistoryPillsStrip(genres = historyGenres, palette = palette, hazeState = hazeState, onSelect = onSelectGenreFromTop)
         }
-        EraSelectorStrip(showEraStrip, selectedEra, palette, onSelectEra)
+        EraSelectorStrip(showEraStrip, selectedEra, palette, hazeState, onSelectEra)
     }
 }
 
@@ -612,10 +638,21 @@ private fun TopSearchAndEraOverlay(
 private fun TopGenreDropdown(
     genres: List<Genre>,
     palette: ScreenPalette,
+    hazeState: HazeState?,
     onSelect: (Genre) -> Unit,
 ) {
     AnimatedVisibility(visible = genres.isNotEmpty()) {
-        Surface(shape = RoundedCornerShape(16.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp)) {
+        HudGlassSurface(
+            isDark = palette.isDark,
+            shape = RoundedCornerShape(16.dp),
+            fallbackColor = palette.surfaceElevated,
+            hazeState = hazeState,
+            fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
+            fallbackTonalElevation = 8.dp,
+            fallbackShadowElevation = 6.dp,
+            tintAlpha = if (palette.isDark) 0.64f else 0.74f,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp),
+        ) {
             LazyColumn {
                 items(genres, key = { it.name }) { genre ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onSelect(genre) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -634,13 +671,18 @@ private fun TopGenreDropdown(
 private fun HistoryPillsStrip(
     genres: List<Genre>,
     palette: ScreenPalette,
+    hazeState: HazeState?,
     onSelect: (Genre) -> Unit,
 ) {
-    Surface(
+    HudGlassSurface(
+        isDark = palette.isDark,
         shape = RoundedCornerShape(50),
-        color = palette.surfaceElevated,
-        border = BorderStroke(1.dp, palette.dividerColor),
-        tonalElevation = 6.dp,
+        fallbackColor = palette.surfaceElevated,
+        hazeState = hazeState,
+        fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
+        fallbackTonalElevation = 6.dp,
+        fallbackShadowElevation = 6.dp,
+        tintAlpha = if (palette.isDark) 0.48f else 0.62f,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     ) {
         if (genres.isEmpty()) {
@@ -680,10 +722,21 @@ private fun EraSelectorStrip(
     visible: Boolean,
     selectedEra: EraFilter,
     palette: ScreenPalette,
+    hazeState: HazeState?,
     onSelectEra: (EraFilter) -> Unit,
 ) {
     AnimatedVisibility(visible = visible) {
-        Surface(shape = RoundedCornerShape(14.dp), color = palette.surfaceElevated, border = BorderStroke(1.dp, palette.dividerColor), tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        HudGlassSurface(
+            isDark = palette.isDark,
+            shape = RoundedCornerShape(14.dp),
+            fallbackColor = palette.surfaceElevated,
+            hazeState = hazeState,
+            fallbackBorder = BorderStroke(1.dp, palette.dividerColor),
+            fallbackTonalElevation = 6.dp,
+            fallbackShadowElevation = 6.dp,
+            tintAlpha = if (palette.isDark) 0.48f else 0.62f,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
                 items(EraFilter.entries) { era ->
                     FilterChip(selected = selectedEra == era, onClick = { onSelectEra(era) }, label = { Text(era.label) })

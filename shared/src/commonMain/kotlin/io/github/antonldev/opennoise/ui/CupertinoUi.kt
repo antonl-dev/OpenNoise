@@ -29,8 +29,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 
 internal object CupertinoColors {
     val DarkGlass = Color(0xBD1C1C1E)
@@ -64,6 +69,59 @@ internal fun CupertinoGlassSurface(
         modifier = modifier,
         content = content,
     )
+}
+
+internal fun hudHazeStyle(
+    isDark: Boolean,
+    tintAlpha: Float = if (isDark) 0.46f else 0.60f,
+): HazeStyle {
+    val baseColor = if (isDark) Color(0xFF141820) else Color(0xFFFDFEFF)
+    return HazeStyle(
+        backgroundColor = baseColor,
+        tint = HazeTint(baseColor.copy(alpha = tintAlpha)),
+        blurRadius = 24.dp,
+        noiseFactor = 0.08f,
+    )
+}
+
+@Composable
+internal fun HudGlassSurface(
+    isDark: Boolean,
+    shape: Shape,
+    fallbackColor: Color,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+    fallbackBorder: BorderStroke? = null,
+    fallbackTonalElevation: Dp = 4.dp,
+    fallbackShadowElevation: Dp = 4.dp,
+    tintAlpha: Float = if (isDark) 0.46f else 0.60f,
+    content: @Composable () -> Unit,
+) {
+    if (hazeState != null) {
+        val rimColor = if (isDark) CupertinoColors.DarkRim else CupertinoColors.LightRim
+        val style = hudHazeStyle(isDark = isDark, tintAlpha = tintAlpha)
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            border = BorderStroke(0.5.dp, rimColor),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = modifier
+                .clip(shape)
+                .hazeEffect(state = hazeState, style = style),
+            content = content,
+        )
+    } else {
+        Surface(
+            shape = shape,
+            color = fallbackColor,
+            border = fallbackBorder,
+            tonalElevation = fallbackTonalElevation,
+            shadowElevation = fallbackShadowElevation,
+            modifier = modifier,
+            content = content,
+        )
+    }
 }
 
 @Composable
