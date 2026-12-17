@@ -3,11 +3,15 @@ package io.github.antonldev.opennoise.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -442,6 +447,11 @@ private fun CompactPlayerCard(
     val canSkip = trackCount > 1
     var slideDirection by remember(genre.name) { mutableIntStateOf(1) }
     var dragOffsetX by remember(genre.name) { mutableFloatStateOf(0f) }
+    val animatedDragX by animateFloatAsState(
+        targetValue = dragOffsetX,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "swipeDragX",
+    )
     val swipeThresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
     val latestOnNext by rememberUpdatedState(onNextTrack)
     val latestOnPrevious by rememberUpdatedState(onPreviousTrack)
@@ -479,7 +489,7 @@ private fun CompactPlayerCard(
                     targetState = previewTrack?.previewUrl ?: genre.name,
                     transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
                     label = "artworkSlide",
-                    modifier = Modifier.graphicsLayer { translationX = dragOffsetX * 0.25f },
+                    modifier = Modifier.clipToBounds().graphicsLayer { translationX = animatedDragX * 0.45f },
                 ) { _ ->
                     val slideArtwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
                     val isArtworkLoading = isLoading || (previewTrack?.artworkUrl != null && slideArtwork == null)
@@ -511,7 +521,7 @@ private fun CompactPlayerCard(
                         targetState = Triple(isLoading, previewTrack?.trackName, previewTrack?.artistName),
                         transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
                         label = "trackTextSlide",
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = dragOffsetX * 0.25f },
+                        modifier = Modifier.fillMaxWidth().clipToBounds().graphicsLayer { translationX = animatedDragX * 0.45f },
                     ) { (loading, title, artist) ->
                         val textShimmer = if (!isLowEnd && loading) {
                             rememberShimmerBrush(onSurface.copy(alpha = 0.10f), onSurface.copy(alpha = 0.24f))
@@ -658,9 +668,12 @@ private fun trackSlideTransition(direction: Int, isLowEnd: Boolean): ContentTran
     if (isLowEnd) {
         return fadeIn(tween(1)) togetherWith fadeOut(tween(1))
     }
-    val duration = 200
-    val enter = slideInHorizontally(animationSpec = tween(duration)) { it * direction / 2 } + fadeIn(tween(duration))
-    val exit = slideOutHorizontally(animationSpec = tween(duration)) { -it * direction / 2 } + fadeOut(tween(duration))
+    val duration = 320
+    val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    val enter = slideInHorizontally(animationSpec = tween(duration, easing = easing)) { it * direction * 2 / 3 } +
+        fadeIn(tween(260))
+    val exit = slideOutHorizontally(animationSpec = tween(duration, easing = easing)) { -it * direction * 2 / 3 } +
+        fadeOut(tween(200))
     return enter togetherWith exit
 }
 
