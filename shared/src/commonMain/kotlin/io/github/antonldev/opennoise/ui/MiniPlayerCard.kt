@@ -2,8 +2,12 @@ package io.github.antonldev.opennoise.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -135,6 +139,7 @@ fun MiniPlayerOverlay(
                 defaultClient = defaultClient,
                 isGlobeMode = isGlobeMode,
                 isOnGlobe = isOnGlobe,
+                isLowEnd = isLowEnd,
                 onToggleGlobe = onToggleGlobe,
                 onSelectDefaultClient = onSelectDefaultClient,
                 onOpenClient = onOpenClient,
@@ -177,6 +182,7 @@ private fun GenrePreviewCard(
     defaultClient: MusicClient?,
     isGlobeMode: Boolean,
     isOnGlobe: Boolean,
+    isLowEnd: Boolean,
     onToggleGlobe: () -> Unit,
     onSelectDefaultClient: (MusicClient) -> Unit,
     onOpenClient: (MusicClient, String) -> Unit,
@@ -216,6 +222,7 @@ private fun GenrePreviewCard(
                 hasMultipleClients = pickerClients.size > 1,
                 searchGenreLabel = if (previewTrack != null) "Search genre in ${activeClient.label}" else null,
                 hazeState = hazeState,
+                isLowEnd = isLowEnd,
                 onToggleFavorite = onToggleFavorite,
                 onPreviousTrack = onPreviousTrack,
                 onTogglePlay = onTogglePlay,
@@ -410,6 +417,7 @@ private fun CompactPlayerCard(
     hasMultipleClients: Boolean,
     searchGenreLabel: String?,
     hazeState: HazeState?,
+    isLowEnd: Boolean,
     onToggleFavorite: () -> Unit,
     onPreviousTrack: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -421,13 +429,31 @@ private fun CompactPlayerCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
+    val isArtworkLoading = isLoading || (previewTrack?.artworkUrl != null && artwork == null)
+    val shimmerActive = !isLowEnd && (isLoading || isArtworkLoading)
+    val artShimmer = if (shimmerActive && isArtworkLoading) {
+        rememberShimmerBrush(Color(genre.colorArgb).copy(alpha = 0.22f), Color(genre.colorArgb).copy(alpha = 0.45f))
+    } else {
+        null
+    }
+    val textShimmer = if (shimmerActive && isLoading) {
+        rememberShimmerBrush(onSurface.copy(alpha = 0.10f), onSurface.copy(alpha = 0.24f))
+    } else {
+        null
+    }
 
     val cardContent: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Color(genre.colorArgb).copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .let { mod ->
+                            if (artShimmer != null) mod.background(artShimmer)
+                            else mod.background(Color(genre.colorArgb).copy(alpha = 0.25f))
+                        },
                 ) {
                     if (artwork != null) {
                         Image(bitmap = artwork, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -437,25 +463,31 @@ private fun CompactPlayerCard(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = previewTrack?.trackName ?: genre.name,
-                        color = onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = when {
-                            isLoading -> "Loading preview..."
-                            previewTrack != null -> previewTrack.artistName
-                            else -> "No preview available"
-                        },
-                        color = onSurfaceSubtle,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (isLoading && textShimmer != null) {
+                        Box(modifier = Modifier.width(136.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(modifier = Modifier.width(88.dp).height(11.dp).clip(RoundedCornerShape(4.dp)).background(textShimmer))
+                    } else {
+                        Text(
+                            text = previewTrack?.trackName ?: genre.name,
+                            color = onSurface,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                isLoading -> "Loading preview..."
+                                previewTrack != null -> previewTrack.artistName
+                                else -> "No preview available"
+                            },
+                            color = onSurfaceSubtle,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     TransportControlsRow(
                         genre = genre,
                         isFavorite = isFavorite,
@@ -754,6 +786,25 @@ private fun MusicAppPickerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
+    )
+}
+
+@Composable
+private fun rememberShimmerBrush(baseColor: Color, highlightColor: Color): androidx.compose.ui.graphics.Brush {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -220f,
+        targetValue = 520f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerShift",
+    )
+    return androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = androidx.compose.ui.geometry.Offset(shift, shift * 0.4f),
+        end = androidx.compose.ui.geometry.Offset(shift + 220f, (shift + 220f) * 0.4f),
     )
 }
 
