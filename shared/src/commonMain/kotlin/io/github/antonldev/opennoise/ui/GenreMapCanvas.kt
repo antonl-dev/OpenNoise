@@ -107,14 +107,10 @@ fun GenreMapCanvas(
             fontFamily = FontFamily.SansSerif,
         )
     }
-    val bmpScale = if (isLowEnd) 0.06f else 0.08f
-    val dotCloudBitmap by produceState<ImageBitmap?>(initialValue = null, genres, isDark, bmpScale) {
-        value = if (genres.isEmpty()) null else withContext(Dispatchers.Default) { buildDotCloudBitmap(genres, isDark, bmpScale) }
-    }
     FlyToTargetEffect(
         camera = camera,
         cameraTarget = cameraTarget,
-        isReady = dotCloudBitmap != null,
+        isReady = genres.isNotEmpty(),
         isLowEnd = isLowEnd,
         onFlyFinished = onFlyFinished,
     )
@@ -155,39 +151,19 @@ fun GenreMapCanvas(
             },
     ) {
         if (buckets.isEmpty()) return@Canvas
-        val cloudBlend = if (isLowEnd) {
-            if (camera.scale < 0.24f) 1f else 0f
-        } else {
-            ((0.24f - camera.scale) / 0.10f).coerceIn(0f, 1f)
-        }
-        val cloudBmp = dotCloudBitmap
-        if (showBackgroundDots && cloudBlend > 0.02f) {
-            if (cloudBmp != null) {
-                drawImage(
-                    image = cloudBmp,
-                    dstOffset = IntOffset(camera.offsetX.roundToInt(), camera.offsetY.roundToInt()),
-                    dstSize = IntSize(
-                        (GenreRepository.WORLD_WIDTH * camera.scale).roundToInt().coerceAtLeast(1),
-                        (GenreRepository.WORLD_HEIGHT * camera.scale).roundToInt().coerceAtLeast(1),
-                    ),
-                    alpha = cloudBlend,
-                    filterQuality = FilterQuality.Low,
-                )
-            } else {
+        if (camera.scale < 0.24f) {
+            if (showBackgroundDots) {
                 dotMesh.dotCount = 0
-                val dotAlpha = (cloudBlend * 220f).toInt().coerceIn(0, 255) shl 24
-                val fallbackRadius = (8.5f * (camera.scale / 0.1f)).coerceIn(4.0f, 8.5f)
+                val lowZoomRadius = (6.0f + camera.scale * 25.0f).coerceIn(6.0f, 12.0f)
                 for (i in 0 until genres.size) {
                     val g = genres[i]
                     val sx = g.x * camera.scale + camera.offsetX
                     val sy = g.y * camera.scale + camera.offsetY
                     val c = if (isDark) g.darkColorArgb else g.lightColorArgb
-                    dotMesh.add(sx, sy, fallbackRadius, dotAlpha or (c and 0x00FFFFFF))
+                    dotMesh.add(sx, sy, lowZoomRadius, (0xDC shl 24) or (c and 0x00FFFFFF))
                 }
                 drawDotMesh(dotMesh)
             }
-        }
-        if (camera.scale < 0.24f) {
             drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
         } else {
             drawGenreBuckets(
@@ -196,7 +172,7 @@ fun GenreMapCanvas(
                 selectedGenre = selectedGenre,
                 isDark = isDark,
                 drawDots = showBackgroundDots,
-                dotFadeIn = (1f - cloudBlend).coerceIn(0f, 1f),
+                dotFadeIn = 1f,
                 textMeasurer = textMeasurer,
                 textCache = textCache,
                 baseStyle = baseStyle,
@@ -413,11 +389,12 @@ private fun DrawScope.drawLowZoomLabels(
     }
 
     selectedGenre?.let { sel ->
-        val sx = sel.x * curScale + curOffX
-        val sy = sel.y * curScale + curOffY
-        val dotRadius = (14.0f - curScale * 5.0f).coerceIn(4.5f, 13.5f)
-        val ringColor = if (isDark) Color.White else Color(0xFF12151C)
-        drawCircle(color = ringColor, radius = dotRadius * 1.45f, center = Offset(sx, sy), style = Stroke(width = 4.5f))
+        drawSelectedFocusRing(
+            sx = sel.x * curScale + curOffX,
+            sy = sel.y * curScale + curOffY,
+            curScale = curScale,
+            isDark = isDark,
+        )
     }
 }
 
@@ -511,16 +488,20 @@ private fun DrawScope.drawGenreLabel(
     val sy = genre.y * curScale + curOffY
     val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
     if (isSelected) {
-        drawSelectedGenrePill(
-            genre = genre,
-            sx = sx,
-            sy = sy,
-            layout = layout,
-            isDark = isDark,
-            padX = 28f,
-            padY = 18f,
-            cornerRadius = 50f,
-        )
+        if (curScale >= SELECTED_PILL_MIN_SCALE) {
+            drawSelectedGenrePill(
+                genre = genre,
+                sx = sx,
+                sy = sy,
+                layout = layout,
+                isDark = isDark,
+                padX = 28f,
+                padY = 18f,
+                cornerRadius = 50f,
+            )
+        } else {
+            drawSelectedFocusRing(sx = sx, sy = sy, curScale = curScale, isDark = isDark)
+        }
         return
     }
 
@@ -532,23 +513,17 @@ private fun DrawScope.drawGenreLabel(
     )
 }
 
-private fun buildDotCloudBitmap(genres: List<Genre>, isDark: Boolean, bmpScale: Float): ImageBitmap {
-    val w = (GenreRepository.WORLD_WIDTH * bmpScale).toInt().coerceAtLeast(1)
-    val h = (GenreRepository.WORLD_HEIGHT * bmpScale).toInt().coerceAtLeast(1)
-    val bitmap = ImageBitmap(w, h)
-    val canvas = Canvas(bitmap)
-    val paint = Paint().apply {
-        isAntiAlias = true
-        style = PaintingStyle.Fill
-    }
-    val dotR = 8.5f * (bmpScale / 0.1f)
-    for (i in 0 until genres.size) {
-        val g = genres[i]
-        paint.color = Color(if (isDark) g.darkColorArgb else g.lightColorArgb)
-        canvas.drawCircle(Offset(g.x * bmpScale, g.y * bmpScale), dotR, paint)
-    }
-    return bitmap
+private fun DrawScope.drawSelectedFocusRing(
+    sx: Float,
+    sy: Float,
+    curScale: Float,
+    isDark: Boolean,
+) {
+    val dotRadius = (13.0f - curScale * 4.5f).coerceIn(4.5f, 12.0f)
+    val dotColor = if (isDark) Color.White else Color(0xFF12151C)
+    drawCircle(color = dotColor, radius = dotRadius * 1.35f, center = Offset(sx, sy))
 }
 
+private const val SELECTED_PILL_MIN_SCALE = 0.55f
 private const val STARTUP_SETTLE_MS = 180L
 private const val STARTUP_FLY_DURATION_MS = 1950
