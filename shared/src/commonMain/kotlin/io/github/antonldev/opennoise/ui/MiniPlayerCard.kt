@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -228,6 +229,7 @@ private fun GenrePreviewCard(
                 activeClient = activeClient,
                 isGlobeMode = isGlobeMode,
                 isOnGlobe = isOnGlobe,
+                isLowEnd = isLowEnd,
                 hazeState = hazeState,
                 onToggleGlobe = onToggleGlobe,
                 onCenterGenre = onCenterGenre,
@@ -317,6 +319,7 @@ private fun ActionChipsRow(
     activeClient: MusicClient,
     isGlobeMode: Boolean,
     isOnGlobe: Boolean,
+    isLowEnd: Boolean,
     hazeState: HazeState?,
     onToggleGlobe: () -> Unit,
     onCenterGenre: () -> Unit,
@@ -345,21 +348,32 @@ private fun ActionChipsRow(
                 shape = RoundedCornerShape(50),
                 pillBg = pillBg,
                 hazeState = hazeState,
-                modifier = Modifier.clickable(onClick = onCenterGenre),
+                modifier = Modifier
+                    .clickable(onClick = onCenterGenre)
+                    .let { mod ->
+                        if (isLowEnd) mod
+                        else mod.animateContentSize(animationSpec = tween(durationMillis = 260, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+                    },
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
                 ) {
-                    Text(
-                        text = genre.name,
-                        color = onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Crossfade(
+                        targetState = genre.name,
+                        animationSpec = tween(durationMillis = if (isLowEnd) 0 else 240),
+                        label = "genreChipFade",
                         modifier = Modifier.weight(1f, fill = false),
-                    )
+                    ) { name ->
+                        Text(
+                            text = name,
+                            color = onSurface,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(4.dp))
                     if (isOnGlobe) {
                         Icon(Icons.Rounded.ChevronRight, contentDescription = "Center genre", tint = onSurface, modifier = Modifier.size(18.dp))
