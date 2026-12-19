@@ -42,10 +42,12 @@ import io.github.antonldev.opennoise.data.UpdateState
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PerformanceMode
+import io.github.antonldev.opennoise.platform.HapticKind
 import io.github.antonldev.opennoise.platform.getInstalledMusicClients
 import io.github.antonldev.opennoise.platform.isIosPlatform
 import io.github.antonldev.opennoise.platform.openExternalUrl
 import io.github.antonldev.opennoise.platform.openInMusicClient
+import io.github.antonldev.opennoise.platform.rememberHapticPerformer
 
 internal data class ScreenPalette(
     val isDark: Boolean,
@@ -107,6 +109,7 @@ fun OpenNoiseScreen(
     val installedClients = remember { getInstalledMusicClients() }
     val hazeState = rememberHazeState()
     val activeHazeState = if (effectiveLowEnd) null else hazeState
+    val performHaptic = rememberHapticPerformer()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
@@ -120,6 +123,7 @@ fun OpenNoiseScreen(
                     palette = palette,
                     hazeState = activeHazeState,
                     onSelectTab = { tab ->
+                        performHaptic(HapticKind.TICK)
                         focusManager.clearFocus()
                         activeTab = tab
                     },
@@ -141,6 +145,7 @@ fun OpenNoiseScreen(
                         isLowEnd = effectiveLowEnd,
                         onFlyFinished = viewModel::onFlyFinished,
                         onSelectGenre = { genre ->
+                            performHaptic(HapticKind.TICK)
                             focusManager.clearFocus()
                             showHistory = false
                             viewModel.selectGenre(genre, centerCamera = false)
@@ -159,6 +164,7 @@ fun OpenNoiseScreen(
                         isLowEnd = effectiveLowEnd,
                         onFlyFinished = viewModel::onFlyFinished,
                         onSelectGenre = { genre ->
+                            performHaptic(HapticKind.TICK)
                             focusManager.clearFocus()
                             showHistory = false
                             viewModel.selectGenre(genre, centerCamera = false)
@@ -268,6 +274,7 @@ fun OpenNoiseScreen(
                 showMoreMenu = showPlayerMenu,
                 onShowMoreMenuChange = { showPlayerMenu = it },
                 onToggleGlobe = {
+                    performHaptic(HapticKind.CLICK)
                     val nextGlobe = !isGlobeMode
                     isGlobeMode = nextGlobe
                     if (!nextGlobe || selectedGenre?.let { sel -> geoGenres.any { it.genre.name == sel.name } } == true) {
@@ -277,6 +284,7 @@ fun OpenNoiseScreen(
                 onSelectDefaultClient = viewModel::updateDefaultClient,
                 onOpenClient = { client, genreName -> openInMusicClient(client, genreName) },
                 onRandomGenre = {
+                    performHaptic(HapticKind.CLICK)
                     focusManager.clearFocus()
                     showHistory = false
                     viewModel.jumpToRandomGenre(preferGlobe = isGlobeMode)
@@ -293,6 +301,7 @@ fun OpenNoiseScreen(
                     eraFilter = settings.eraFilter,
                     palette = palette,
                     onSelectTab = { tab ->
+                        performHaptic(HapticKind.TICK)
                         focusManager.clearFocus()
                         activeTab = tab
                     },

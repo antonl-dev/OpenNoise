@@ -78,6 +78,23 @@ expect fun getInstalledMusicClients(): List<MusicClient>
 expect fun openInMusicClient(client: MusicClient, query: String)
 
 /**
+ * Tactile feedback categories mapped to platform-native haptic constants.
+ */
+enum class HapticKind {
+    TICK,
+    DRAG_TICK,
+    CLICK,
+    CONFIRM,
+    LONG_PRESS,
+}
+
+/**
+ * Returns a callback that triggers platform-native haptic feedback without requiring extra permissions.
+ */
+@Composable
+expect fun rememberHapticPerformer(): (HapticKind) -> Unit
+
+/**
  * Renders the platform icon for a [MusicClient].
  */
 @Composable

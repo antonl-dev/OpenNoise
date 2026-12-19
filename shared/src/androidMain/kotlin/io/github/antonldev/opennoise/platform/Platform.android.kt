@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.AudioAttributes
@@ -309,6 +311,31 @@ actual fun openInMusicClient(client: MusicClient, query: String) {
 }
 
 actual val isIosPlatform: Boolean = false
+
+@Composable
+actual fun rememberHapticPerformer(): (HapticKind) -> Unit {
+    val view = LocalView.current
+    return remember(view) {
+        { kind ->
+            val constant = when (kind) {
+                HapticKind.TICK -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    HapticFeedbackConstants.SEGMENT_TICK
+                } else {
+                    HapticFeedbackConstants.CLOCK_TICK
+                }
+                HapticKind.DRAG_TICK -> HapticFeedbackConstants.CLOCK_TICK
+                HapticKind.CLICK -> HapticFeedbackConstants.CONTEXT_CLICK
+                HapticKind.CONFIRM -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.CONTEXT_CLICK
+                }
+                HapticKind.LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
+            }
+            view.performHapticFeedback(constant)
+        }
+    }
+}
 
 @Composable
 actual fun ClientIcon(client: MusicClient, modifier: Modifier) {

@@ -84,8 +84,10 @@ import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.MusicClient
 import io.github.antonldev.opennoise.model.PreviewTrack
 import io.github.antonldev.opennoise.platform.ClientIcon
+import io.github.antonldev.opennoise.platform.HapticKind
 import io.github.antonldev.opennoise.platform.fetchArtworkImageBitmap
 import io.github.antonldev.opennoise.platform.isIosPlatform
+import io.github.antonldev.opennoise.platform.rememberHapticPerformer
 import io.github.antonldev.opennoise.platform.showShortMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -115,6 +117,7 @@ fun MiniPlayerOverlay(
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val playbackProgress by viewModel.playbackProgress.collectAsState()
+    val performHaptic = rememberHapticPerformer()
 
     val content: @Composable () -> Unit = {
         selectedGenre?.let { genre ->
@@ -129,7 +132,10 @@ fun MiniPlayerOverlay(
                 isPlaying = isPlaying,
                 playbackProgress = playbackProgress,
                 onSeek = viewModel::seekPreviewTo,
-                onToggleFavorite = { viewModel.toggleFavorite(genre) },
+                onToggleFavorite = {
+                    performHaptic(HapticKind.CONFIRM)
+                    viewModel.toggleFavorite(genre)
+                },
                 onCenterGenre = {
                     if (isOnGlobe) {
                         viewModel.centerOnGenre(genre)
@@ -137,8 +143,14 @@ fun MiniPlayerOverlay(
                         showShortMessage("${genre.name} is only on the 2D map")
                     }
                 },
-                onSelectNearby = { neighbor -> viewModel.selectGenre(neighbor, centerCamera = true) },
-                onTogglePlay = viewModel::togglePlayPause,
+                onSelectNearby = { neighbor ->
+                    performHaptic(HapticKind.TICK)
+                    viewModel.selectGenre(neighbor, centerCamera = true)
+                },
+                onTogglePlay = {
+                    performHaptic(HapticKind.CLICK)
+                    viewModel.togglePlayPause()
+                },
                 onPreviousTrack = viewModel::previousTrack,
                 onNextTrack = viewModel::nextTrack,
                 onClose = viewModel::clearSelection,
@@ -454,6 +466,7 @@ private fun CompactPlayerCard(
         label = "swipeDragX",
     )
     val swipeThresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
+    val performHaptic = rememberHapticPerformer()
     val latestOnNext by rememberUpdatedState(onNextTrack)
     val latestOnPrevious by rememberUpdatedState(onPreviousTrack)
 
@@ -465,10 +478,17 @@ private fun CompactPlayerCard(
                     .padding(10.dp)
                     .pointerInput(canSkip, genre.name) {
                         if (!canSkip) return@pointerInput
+                        var armedSkip = false
                         detectHorizontalDragGestures(
+                            onDragStart = { armedSkip = false },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
                                 dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-120f, 120f)
+                                val nowArmed = kotlin.math.abs(dragOffsetX) > swipeThresholdPx
+                                if (nowArmed != armedSkip) {
+                                    armedSkip = nowArmed
+                                    if (nowArmed) performHaptic(HapticKind.CLICK)
+                                }
                             },
                             onDragEnd = {
                                 if (kotlin.math.abs(dragOffsetX) > swipeThresholdPx) {
@@ -480,9 +500,13 @@ private fun CompactPlayerCard(
                                         latestOnPrevious()
                                     }
                                 }
+                                armedSkip = false
                                 dragOffsetX = 0f
                             },
-                            onDragCancel = { dragOffsetX = 0f },
+                            onDragCancel = {
+                                armedSkip = false
+                                dragOffsetX = 0f
+                            },
                         )
                     },
             ) {
@@ -574,11 +598,13 @@ private fun CompactPlayerCard(
                         canSkip = canSkip,
                         onToggleFavorite = onToggleFavorite,
                         onPreviousTrack = {
+                            performHaptic(HapticKind.TICK)
                             slideDirection = -1
                             onPreviousTrack()
                         },
                         onTogglePlay = onTogglePlay,
                         onNextTrack = {
+                            performHaptic(HapticKind.TICK)
                             slideDirection = 1
                             onNextTrack()
                         },

@@ -23,6 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.dp
+import io.github.antonldev.opennoise.platform.HapticKind
+import io.github.antonldev.opennoise.platform.rememberHapticPerformer
+
+private const val SCRUB_HAPTIC_STEPS = 25
+private const val SCRUB_HAPTIC_COOLDOWN_MS = 30L
 
 @Composable
 internal fun SeekableProgressLine(
@@ -35,6 +40,7 @@ internal fun SeekableProgressLine(
 ) {
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
+    val performHaptic = rememberHapticPerformer()
     val barHeight by animateDpAsState(
         targetValue = if (isScrubbing) 11.dp else 3.5.dp,
         animationSpec = tween(durationMillis = 140),
@@ -60,6 +66,9 @@ internal fun SeekableProgressLine(
                     val width = size.width.coerceAtLeast(1).toFloat()
                     isScrubbing = true
                     scrubFraction = (down.position.x / width).coerceIn(0f, 1f)
+                    var lastStep = (scrubFraction * SCRUB_HAPTIC_STEPS).toInt()
+                    var lastHapticMs = down.uptimeMillis
+                    performHaptic(HapticKind.TICK)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -69,7 +78,14 @@ internal fun SeekableProgressLine(
                         }
                         if (change.positionChanged()) {
                             change.consume()
-                            scrubFraction = (change.position.x / width).coerceIn(0f, 1f)
+                            val nextFraction = (change.position.x / width).coerceIn(0f, 1f)
+                            scrubFraction = nextFraction
+                            val step = (nextFraction * SCRUB_HAPTIC_STEPS).toInt()
+                            if (step != lastStep && change.uptimeMillis - lastHapticMs >= SCRUB_HAPTIC_COOLDOWN_MS) {
+                                lastStep = step
+                                lastHapticMs = change.uptimeMillis
+                                performHaptic(HapticKind.DRAG_TICK)
+                            }
                         }
                     }
                     isScrubbing = false

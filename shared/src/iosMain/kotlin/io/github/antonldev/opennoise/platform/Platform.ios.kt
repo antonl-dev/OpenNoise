@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -48,6 +49,11 @@ import platform.Foundation.setValue
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeToFile
 import platform.UIKit.UIApplication
+import platform.UIKit.UIImpactFeedbackGenerator
+import platform.UIKit.UIImpactFeedbackStyle
+import platform.UIKit.UINotificationFeedbackGenerator
+import platform.UIKit.UINotificationFeedbackType
+import platform.UIKit.UISelectionFeedbackGenerator
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -290,6 +296,20 @@ actual fun openInMusicClient(client: MusicClient, query: String) {
 }
 
 actual val isIosPlatform: Boolean = true
+
+@Composable
+actual fun rememberHapticPerformer(): (HapticKind) -> Unit = remember {
+    { kind ->
+        when (kind) {
+            HapticKind.TICK, HapticKind.DRAG_TICK -> UISelectionFeedbackGenerator().selectionChanged()
+            HapticKind.CLICK -> UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleLight).impactOccurred()
+            HapticKind.CONFIRM -> UINotificationFeedbackGenerator().notificationOccurred(
+                UINotificationFeedbackType.UINotificationFeedbackTypeSuccess,
+            )
+            HapticKind.LONG_PRESS -> UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium).impactOccurred()
+        }
+    }
+}
 
 @Composable
 actual fun ClientIcon(client: MusicClient, modifier: Modifier) {
