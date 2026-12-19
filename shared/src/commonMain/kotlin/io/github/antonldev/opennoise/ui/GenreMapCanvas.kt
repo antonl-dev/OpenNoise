@@ -465,7 +465,7 @@ private fun DrawScope.drawGenreBuckets(
             for (c in colStart..colEnd) {
                 val bucket = buckets[rowOffset + c]
                 for (i in 0 until bucket.size) {
-                    collectNodeDot(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, dotFadeIn, dotRadius, dotMesh)
+                    collectNodeDot(bucket[i], curScale, curOffX, curOffY, isDark, dotFadeIn, dotRadius, dotMesh)
                 }
             }
         }
@@ -501,15 +501,13 @@ private fun collectNodeDot(
     curScale: Float,
     curOffX: Float,
     curOffY: Float,
-    selectedGenre: Genre?,
     isDark: Boolean,
     dotFadeIn: Float,
     dotRadius: Float,
     dotMesh: DotMeshBuffer,
 ) {
-    val isSelected = genre == selectedGenre
-    val labelAlpha = if (isSelected) 1f else ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
-    val baseDotAlpha = if (isSelected) 255f else (1f - labelAlpha) * 235f
+    val labelAlpha = ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+    val baseDotAlpha = (1f - labelAlpha) * 235f
     val dotAlpha = (baseDotAlpha * dotFadeIn).toInt().coerceIn(0, 255)
     if (dotAlpha <= 4) return
 
@@ -551,14 +549,8 @@ private fun DrawScope.drawGenreLabel(
             drawSelectedFocusRing(sx = sx, sy = sy, curScale = curScale, isDark = isDark, alpha = 1f - zoomPillAlpha)
         }
         val pillAlpha = zoomPillAlpha * selectedPillAlpha
-        if (baseLabelAlpha > 0.04f && selectedPillAlpha < 0.98f) {
-            drawText(
-                textLayoutResult = layout,
-                color = baseColor.copy(alpha = baseLabelAlpha * (1f - selectedPillAlpha)),
-                topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
-            )
-        }
-        if (pillAlpha > 0.02f) {
+        val textAlpha = maxOf(baseLabelAlpha, pillAlpha)
+        if (pillAlpha > 0.02f || textAlpha > 0.04f) {
             drawSelectedGenrePill(
                 genre = genre,
                 sx = sx,
@@ -569,21 +561,16 @@ private fun DrawScope.drawGenreLabel(
                 padY = 18f,
                 cornerRadius = 50f,
                 alpha = pillAlpha,
+                textAlpha = textAlpha,
             )
         }
         return
     }
 
     if (isExiting) {
-        if (baseLabelAlpha > 0.04f) {
-            drawText(
-                textLayoutResult = layout,
-                color = baseColor.copy(alpha = baseLabelAlpha * (1f - exitingPillAlpha)),
-                topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
-            )
-        }
         val exitAlpha = zoomPillAlpha * exitingPillAlpha
-        if (exitAlpha > 0.02f) {
+        val textAlpha = maxOf(baseLabelAlpha, exitAlpha)
+        if (exitAlpha > 0.02f || textAlpha > 0.04f) {
             drawSelectedGenrePill(
                 genre = genre,
                 sx = sx,
@@ -594,6 +581,7 @@ private fun DrawScope.drawGenreLabel(
                 padY = 18f,
                 cornerRadius = 50f,
                 alpha = exitAlpha,
+                textAlpha = textAlpha,
             )
         }
         return

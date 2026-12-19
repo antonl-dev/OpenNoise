@@ -47,28 +47,34 @@ internal fun DrawScope.drawSelectedGenrePill(
     padY: Float = 16f,
     cornerRadius: Float = 44f,
     alpha: Float = 1f,
+    textAlpha: Float = alpha,
 ) {
     val a = alpha.coerceIn(0f, 1f)
-    if (a <= 0.01f) return
+    val ta = textAlpha.coerceIn(0f, 1f)
+    if (a <= 0.01f && ta <= 0.01f) return
     val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
     val textW = layout.size.width.toFloat()
     val textH = layout.size.height.toFloat()
     val topLeft = Offset(sx - textW / 2f - padX, sy - textH / 2f - padY)
     val boxSize = Size(textW + padX * 2f, textH + padY * 2f)
-    val pillBg = if (isDark) Color.Black.copy(alpha = 0.82f * a) else Color.White.copy(alpha = 0.92f * a)
-    drawRoundRect(color = pillBg, topLeft = topLeft, size = boxSize, cornerRadius = CornerRadius(cornerRadius, cornerRadius))
-    drawRoundRect(
-        color = Color(displayColor).copy(alpha = 0.88f * a),
-        topLeft = topLeft,
-        size = boxSize,
-        cornerRadius = CornerRadius(cornerRadius, cornerRadius),
-        style = Stroke(width = 2.5f),
-    )
-    drawText(
-        textLayoutResult = layout,
-        color = Color(displayColor).copy(alpha = a),
-        topLeft = Offset(sx - textW / 2f, sy - textH / 2f),
-    )
+    if (a > 0.01f) {
+        val pillBg = if (isDark) Color.Black.copy(alpha = 0.82f * a) else Color.White.copy(alpha = 0.92f * a)
+        drawRoundRect(color = pillBg, topLeft = topLeft, size = boxSize, cornerRadius = CornerRadius(cornerRadius, cornerRadius))
+        drawRoundRect(
+            color = Color(displayColor).copy(alpha = 0.88f * a),
+            topLeft = topLeft,
+            size = boxSize,
+            cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+            style = Stroke(width = 2.5f),
+        )
+    }
+    if (ta > 0.01f) {
+        drawText(
+            textLayoutResult = layout,
+            color = Color(displayColor).copy(alpha = ta),
+            topLeft = Offset(sx - textW / 2f, sy - textH / 2f),
+        )
+    }
 }
 
 internal fun launchDualDecayFling(
