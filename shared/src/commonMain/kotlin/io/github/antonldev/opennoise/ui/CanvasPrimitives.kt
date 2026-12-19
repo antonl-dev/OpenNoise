@@ -46,16 +46,19 @@ internal fun DrawScope.drawSelectedGenrePill(
     padX: Float = 24f,
     padY: Float = 16f,
     cornerRadius: Float = 44f,
+    alpha: Float = 1f,
 ) {
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0.01f) return
     val displayColor = if (isDark) genre.darkColorArgb else genre.lightColorArgb
     val textW = layout.size.width.toFloat()
     val textH = layout.size.height.toFloat()
     val topLeft = Offset(sx - textW / 2f - padX, sy - textH / 2f - padY)
     val boxSize = Size(textW + padX * 2f, textH + padY * 2f)
-    val pillBg = if (isDark) Color.Black.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.92f)
+    val pillBg = if (isDark) Color.Black.copy(alpha = 0.82f * a) else Color.White.copy(alpha = 0.92f * a)
     drawRoundRect(color = pillBg, topLeft = topLeft, size = boxSize, cornerRadius = CornerRadius(cornerRadius, cornerRadius))
     drawRoundRect(
-        color = Color(displayColor).copy(alpha = 0.88f),
+        color = Color(displayColor).copy(alpha = 0.88f * a),
         topLeft = topLeft,
         size = boxSize,
         cornerRadius = CornerRadius(cornerRadius, cornerRadius),
@@ -63,7 +66,7 @@ internal fun DrawScope.drawSelectedGenrePill(
     )
     drawText(
         textLayoutResult = layout,
-        color = Color(displayColor),
+        color = Color(displayColor).copy(alpha = a),
         topLeft = Offset(sx - textW / 2f, sy - textH / 2f),
     )
 }

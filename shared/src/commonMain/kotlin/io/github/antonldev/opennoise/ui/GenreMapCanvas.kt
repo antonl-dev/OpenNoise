@@ -2,6 +2,7 @@ package io.github.antonldev.opennoise.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FloatDecayAnimationSpec
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.tween
@@ -116,6 +117,37 @@ fun GenreMapCanvas(
     )
     val sortedLowZoom = remember(lowZoomGenres) { lowZoomGenres.sortedBy { it.minScale } }
     val dotMesh = remember(genres.size) { DotMeshBuffer(genres.size.coerceAtLeast(1)) }
+    var displayedGenre by remember { mutableStateOf(selectedGenre) }
+    var exitingGenre by remember { mutableStateOf<Genre?>(null) }
+    val selectedPillAlpha = remember { Animatable(1f) }
+    val exitingPillAlpha = remember { Animatable(0f) }
+    LaunchedEffect(selectedGenre?.name, isLowEnd) {
+        if (selectedGenre?.name == displayedGenre?.name) return@LaunchedEffect
+        val previous = displayedGenre
+        if (isLowEnd) {
+            exitingGenre = null
+            exitingPillAlpha.snapTo(0f)
+            displayedGenre = selectedGenre
+            selectedPillAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (previous != null) {
+            exitingGenre = previous
+            exitingPillAlpha.snapTo(1f)
+            launch {
+                exitingPillAlpha.animateTo(0f, animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing))
+                if (exitingGenre?.name == previous.name) exitingGenre = null
+            }
+        }
+        if (selectedGenre != null) {
+            selectedPillAlpha.snapTo(0f)
+            displayedGenre = selectedGenre
+            selectedPillAlpha.animateTo(1f, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing))
+        } else {
+            displayedGenre = null
+            selectedPillAlpha.snapTo(1f)
+        }
+    }
 
     LaunchedEffect(genres, baseStyle) {
         for (i in 0 until genres.size) {
@@ -164,12 +196,15 @@ fun GenreMapCanvas(
                 }
                 drawDotMesh(dotMesh)
             }
-            drawLowZoomLabels(sortedLowZoom, camera, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
+            drawLowZoomLabels(sortedLowZoom, camera, displayedGenre, isDark, textMeasurer, textCache, baseStyle)
         } else {
             drawGenreBuckets(
                 buckets = buckets,
                 camera = camera,
-                selectedGenre = selectedGenre,
+                selectedGenre = displayedGenre,
+                selectedPillAlpha = selectedPillAlpha.value,
+                exitingGenre = exitingGenre,
+                exitingPillAlpha = exitingPillAlpha.value,
                 isDark = isDark,
                 drawDots = showBackgroundDots,
                 dotFadeIn = 1f,
@@ -402,6 +437,9 @@ private fun DrawScope.drawGenreBuckets(
     buckets: Array<List<Genre>>,
     camera: MapCameraState,
     selectedGenre: Genre?,
+    selectedPillAlpha: Float,
+    exitingGenre: Genre?,
+    exitingPillAlpha: Float,
     isDark: Boolean,
     drawDots: Boolean,
     dotFadeIn: Float,
@@ -439,7 +477,20 @@ private fun DrawScope.drawGenreBuckets(
         for (c in colStart..colEnd) {
             val bucket = buckets[rowOffset + c]
             for (i in 0 until bucket.size) {
-                drawGenreLabel(bucket[i], curScale, curOffX, curOffY, selectedGenre, isDark, textMeasurer, textCache, baseStyle)
+                drawGenreLabel(
+                    genre = bucket[i],
+                    curScale = curScale,
+                    curOffX = curOffX,
+                    curOffY = curOffY,
+                    selectedGenre = selectedGenre,
+                    selectedPillAlpha = selectedPillAlpha,
+                    exitingGenre = exitingGenre,
+                    exitingPillAlpha = exitingPillAlpha,
+                    isDark = isDark,
+                    textMeasurer = textMeasurer,
+                    textCache = textCache,
+                    baseStyle = baseStyle,
+                )
             }
         }
     }
@@ -475,20 +526,39 @@ private fun DrawScope.drawGenreLabel(
     curOffX: Float,
     curOffY: Float,
     selectedGenre: Genre?,
+    selectedPillAlpha: Float,
+    exitingGenre: Genre?,
+    exitingPillAlpha: Float,
     isDark: Boolean,
     textMeasurer: TextMeasurer,
     textCache: MutableMap<String, TextLayoutResult>,
     baseStyle: TextStyle,
 ) {
     val isSelected = genre == selectedGenre
-    val labelAlpha = if (isSelected) 1f else ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
-    if (labelAlpha <= 0.04f) return
+    val isExiting = !isSelected && genre == exitingGenre && exitingPillAlpha > 0.02f
+    val baseLabelAlpha = ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+    if (!isSelected && !isExiting && baseLabelAlpha <= 0.04f) return
 
     val sx = genre.x * curScale + curOffX
     val sy = genre.y * curScale + curOffY
     val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
+    val baseColor = Color(if (isDark) genre.darkColorArgb else genre.lightColorArgb)
+    val zoomPillAlpha = ((curScale - SELECTED_PILL_FADE_START) / (SELECTED_PILL_FADE_END - SELECTED_PILL_FADE_START))
+        .coerceIn(0f, 1f)
+
     if (isSelected) {
-        if (curScale >= SELECTED_PILL_MIN_SCALE) {
+        if (zoomPillAlpha < 0.98f) {
+            drawSelectedFocusRing(sx = sx, sy = sy, curScale = curScale, isDark = isDark, alpha = 1f - zoomPillAlpha)
+        }
+        val pillAlpha = zoomPillAlpha * selectedPillAlpha
+        if (baseLabelAlpha > 0.04f && selectedPillAlpha < 0.98f) {
+            drawText(
+                textLayoutResult = layout,
+                color = baseColor.copy(alpha = baseLabelAlpha * (1f - selectedPillAlpha)),
+                topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+            )
+        }
+        if (pillAlpha > 0.02f) {
             drawSelectedGenrePill(
                 genre = genre,
                 sx = sx,
@@ -498,17 +568,40 @@ private fun DrawScope.drawGenreLabel(
                 padX = 28f,
                 padY = 18f,
                 cornerRadius = 50f,
+                alpha = pillAlpha,
             )
-        } else {
-            drawSelectedFocusRing(sx = sx, sy = sy, curScale = curScale, isDark = isDark)
         }
         return
     }
 
-    val baseColor = Color(if (isDark) genre.darkColorArgb else genre.lightColorArgb)
+    if (isExiting) {
+        if (baseLabelAlpha > 0.04f) {
+            drawText(
+                textLayoutResult = layout,
+                color = baseColor.copy(alpha = baseLabelAlpha * (1f - exitingPillAlpha)),
+                topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
+            )
+        }
+        val exitAlpha = zoomPillAlpha * exitingPillAlpha
+        if (exitAlpha > 0.02f) {
+            drawSelectedGenrePill(
+                genre = genre,
+                sx = sx,
+                sy = sy,
+                layout = layout,
+                isDark = isDark,
+                padX = 28f,
+                padY = 18f,
+                cornerRadius = 50f,
+                alpha = exitAlpha,
+            )
+        }
+        return
+    }
+
     drawText(
         textLayoutResult = layout,
-        color = baseColor.copy(alpha = labelAlpha),
+        color = baseColor.copy(alpha = baseLabelAlpha),
         topLeft = Offset(sx - layout.size.width / 2f, sy - layout.size.height / 2f),
     )
 }
@@ -518,12 +611,16 @@ private fun DrawScope.drawSelectedFocusRing(
     sy: Float,
     curScale: Float,
     isDark: Boolean,
+    alpha: Float = 1f,
 ) {
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0.01f) return
     val dotRadius = (13.0f - curScale * 4.5f).coerceIn(4.5f, 12.0f)
     val dotColor = if (isDark) Color.White else Color(0xFF12151C)
-    drawCircle(color = dotColor, radius = dotRadius * 1.35f, center = Offset(sx, sy))
+    drawCircle(color = dotColor.copy(alpha = a), radius = dotRadius * 1.35f, center = Offset(sx, sy))
 }
 
-private const val SELECTED_PILL_MIN_SCALE = 0.55f
+private const val SELECTED_PILL_FADE_START = 0.45f
+private const val SELECTED_PILL_FADE_END = 0.65f
 private const val STARTUP_SETTLE_MS = 180L
 private const val STARTUP_FLY_DURATION_MS = 1950
