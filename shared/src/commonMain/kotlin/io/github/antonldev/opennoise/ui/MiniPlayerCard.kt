@@ -115,6 +115,7 @@ fun MiniPlayerOverlay(
     val geoGenres by viewModel.geoGenres.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val previewTracks by viewModel.previewTracks.collectAsState()
+    val trackIndex by viewModel.trackIndex.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val playbackProgress by viewModel.playbackProgress.collectAsState()
@@ -128,7 +129,8 @@ fun MiniPlayerOverlay(
                 isFavorite = genre.name in favoriteNames,
                 nearbyGenres = nearbyGenres,
                 previewTrack = previewTrack,
-                trackCount = previewTracks.size,
+                previewTracks = previewTracks,
+                trackIndex = trackIndex,
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
                 playbackProgress = playbackProgress,
@@ -188,7 +190,8 @@ private fun GenrePreviewCard(
     isFavorite: Boolean,
     nearbyGenres: List<Genre>,
     previewTrack: PreviewTrack?,
-    trackCount: Int,
+    previewTracks: List<PreviewTrack>,
+    trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
     playbackProgress: Float,
@@ -240,7 +243,8 @@ private fun GenrePreviewCard(
             CompactPlayerCard(
                 genre = genre,
                 previewTrack = previewTrack,
-                trackCount = trackCount,
+                previewTracks = previewTracks,
+                trackIndex = trackIndex,
                 isLoading = isLoading,
                 isPlaying = isPlaying,
                 playbackProgress = playbackProgress,
@@ -450,7 +454,8 @@ private fun PlayerPillSurface(
 private fun CompactPlayerCard(
     genre: Genre,
     previewTrack: PreviewTrack?,
-    trackCount: Int,
+    previewTracks: List<PreviewTrack>,
+    trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
     playbackProgress: Float,
@@ -471,7 +476,7 @@ private fun CompactPlayerCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceSubtle = MaterialTheme.colorScheme.onSurfaceVariant
-    val canSkip = trackCount > 1
+    val canSkip = previewTracks.size > 1
     var slideDirection by remember(genre.name) { mutableIntStateOf(1) }
     var dragOffsetX by remember(genre.name) { mutableFloatStateOf(0f) }
     val animatedDragX by animateFloatAsState(
@@ -525,27 +530,25 @@ private fun CompactPlayerCard(
                     },
             ) {
                 AnimatedContent(
-                    targetState = previewTrack?.previewUrl ?: genre.name,
-                    transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
+                    targetState = Pair(genre.name, trackIndex),
+                    transitionSpec = {
+                        val isTrackSkip = initialState.first == targetState.first && initialState.second != targetState.second
+                        if (isTrackSkip) trackSlideTransition(slideDirection, isLowEnd)
+                        else trackFadeTransition(isLowEnd)
+                    },
                     label = "artworkSlide",
                     modifier = Modifier.clipToBounds().graphicsLayer { translationX = animatedDragX * 0.45f },
-                ) { _ ->
-                    val slideArtwork = rememberArtworkBitmap(previewTrack?.artworkUrl)
-                    val isArtworkLoading = isLoading || (previewTrack?.artworkUrl != null && slideArtwork == null)
-                    val artShimmer = if (!isLowEnd && isArtworkLoading) {
-                        rememberShimmerBrush(Color(genre.colorArgb).copy(alpha = 0.22f), Color(genre.colorArgb).copy(alpha = 0.45f))
-                    } else {
-                        null
-                    }
+                ) { (slotGenreName, slotIdx) ->
+                    val liveTrack = if (slotGenreName == genre.name) previewTracks.getOrNull(slotIdx) else null
+                    var slotTrack by remember(slotGenreName, slotIdx) { mutableStateOf(liveTrack) }
+                    if (liveTrack != null) slotTrack = liveTrack
+                    val slideArtwork = rememberArtworkBitmap(slotTrack?.artworkUrl)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(72.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .let { mod ->
-                                if (artShimmer != null) mod.background(artShimmer)
-                                else mod.background(Color(genre.colorArgb).copy(alpha = 0.25f))
-                            },
+                            .background(Color(genre.colorArgb).copy(alpha = 0.25f)),
                     ) {
                         Crossfade(
                             targetState = slideArtwork,
@@ -554,9 +557,23 @@ private fun CompactPlayerCard(
                             modifier = Modifier.fillMaxSize(),
                         ) { bmp ->
                             if (bmp != null) {
-                                Image(bitmap = bmp, contentDescription = previewTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                Image(bitmap = bmp, contentDescription = slotTrack?.trackName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             } else {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                val shouldShimmer = !isLowEnd && (isLoading || slotTrack?.artworkUrl != null)
+                                val artShimmer = if (shouldShimmer) {
+                                    rememberShimmerBrush(
+                                        Color(genre.colorArgb).copy(alpha = 0.22f),
+                                        Color(genre.colorArgb).copy(alpha = 0.45f),
+                                    )
+                                } else {
+                                    null
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize().let { mod ->
+                                        if (artShimmer != null) mod.background(artShimmer) else mod
+                                    },
+                                ) {
                                     Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(genre.colorArgb), modifier = Modifier.size(28.dp))
                                 }
                             }
@@ -566,11 +583,17 @@ private fun CompactPlayerCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     AnimatedContent(
-                        targetState = Triple(isLoading, previewTrack?.trackName, previewTrack?.artistName),
-                        transitionSpec = { trackSlideTransition(slideDirection, isLowEnd) },
+                        targetState = TrackTextState(genre.name, isLoading, previewTrack?.trackName, previewTrack?.artistName),
+                        transitionSpec = {
+                            val isTrackSkip = initialState.genreName == targetState.genreName &&
+                                !initialState.isLoading &&
+                                !targetState.isLoading
+                            if (isTrackSkip) trackSlideTransition(slideDirection, isLowEnd)
+                            else trackFadeTransition(isLowEnd)
+                        },
                         label = "trackTextSlide",
                         modifier = Modifier.fillMaxWidth().clipToBounds().graphicsLayer { translationX = animatedDragX * 0.45f },
-                    ) { (loading, title, artist) ->
+                    ) { (_, loading, title, artist) ->
                         val textShimmer = if (!isLowEnd && loading) {
                             rememberShimmerBrush(onSurface.copy(alpha = 0.10f), onSurface.copy(alpha = 0.24f))
                         } else {
@@ -712,6 +735,20 @@ private fun TransportControlsRow(
             }
         }
     }
+}
+
+private data class TrackTextState(
+    val genreName: String,
+    val isLoading: Boolean,
+    val title: String?,
+    val artist: String?,
+)
+
+private fun trackFadeTransition(isLowEnd: Boolean): ContentTransform {
+    if (isLowEnd) {
+        return fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+    }
+    return fadeIn(tween(240)) togetherWith fadeOut(tween(180))
 }
 
 private fun trackSlideTransition(direction: Int, isLowEnd: Boolean): ContentTransform {
