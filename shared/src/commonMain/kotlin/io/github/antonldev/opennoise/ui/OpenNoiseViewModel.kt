@@ -39,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Holds UI state for the interactive genre map, search, nearby genres, favorites, and audio playback.
  */
-class OpenNoiseViewModel(val currentVersion: String = "0.9.2") {
+class OpenNoiseViewModel(val currentVersion: String = "0.9.4") {
 
     private val viewModelScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val prefs = PlatformPreferences()
