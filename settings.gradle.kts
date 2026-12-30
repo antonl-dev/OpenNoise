@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 rootProject.name = "OpenNoise"
 include(":app")
 include(":shared")
+include(":baselineprofile")
