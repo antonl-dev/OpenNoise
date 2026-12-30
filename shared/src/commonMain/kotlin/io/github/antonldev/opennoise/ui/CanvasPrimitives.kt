@@ -28,6 +28,17 @@ expect class DotMeshBuffer(maxDots: Int) {
 
 expect fun DrawScope.drawDotMesh(dotMesh: DotMeshBuffer)
 
+/**
+ * Reusable buffer for rendering line segments (such as 3D globe country borders)
+ * without per-frame Path stroke tessellation or object allocations.
+ */
+expect class LineMeshBuffer(maxSegments: Int) {
+    var segmentCount: Int
+    fun addSegment(x0: Float, y0: Float, x1: Float, y1: Float)
+}
+
+expect fun DrawScope.drawLineMesh(lineMesh: LineMeshBuffer, colorArgb: Int, strokeWidth: Float)
+
 internal fun measureCached(
     measurer: TextMeasurer,
     cache: MutableMap<String, TextLayoutResult>,

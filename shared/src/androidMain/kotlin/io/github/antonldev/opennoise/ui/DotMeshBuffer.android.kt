@@ -82,3 +82,30 @@ actual fun DrawScope.drawDotMesh(dotMesh: DotMeshBuffer) {
         dotMesh.paint,
     )
 }
+
+actual class LineMeshBuffer actual constructor(maxSegments: Int) {
+    val pts = FloatArray(maxSegments * 4)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    actual var segmentCount = 0
+
+    actual fun addSegment(x0: Float, y0: Float, x1: Float, y1: Float) {
+        val idx = segmentCount * 4
+        if (idx + 3 >= pts.size) return
+        pts[idx] = x0
+        pts[idx + 1] = y0
+        pts[idx + 2] = x1
+        pts[idx + 3] = y1
+        segmentCount++
+    }
+}
+
+actual fun DrawScope.drawLineMesh(lineMesh: LineMeshBuffer, colorArgb: Int, strokeWidth: Float) {
+    if (lineMesh.segmentCount <= 0) return
+    lineMesh.paint.color = colorArgb
+    lineMesh.paint.strokeWidth = strokeWidth
+    drawContext.canvas.nativeCanvas.drawLines(lineMesh.pts, 0, lineMesh.segmentCount * 4, lineMesh.paint)
+}

@@ -6,8 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import io.github.antonldev.opennoise.model.CountryBorder
 import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.GeoGenre
@@ -28,15 +27,17 @@ internal actual fun GlobeBackgroundLayer(
     isLowEnd: Boolean,
     modifier: Modifier,
 ) {
-    val borderPath = remember { Path() }
-    val borderStroke = remember(borderStrokeWidth) { Stroke(width = borderStrokeWidth) }
+    val lineMesh = remember(countries) {
+        LineMeshBuffer(countries.sumOf { c -> c.rings.sumOf { it.size / 3 } }.coerceAtLeast(1))
+    }
+    val borderColorArgb = remember(borderColor) { borderColor.toArgb() }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     Canvas(modifier = modifier) {
         val zoom = camera.zoom
         val isFlying = camera.flyProgress.isRunning
         val proj = buildGlobeProjection(camera.rotLatDeg, camera.rotLonDeg, zoom, size.width, size.height)
         drawGlobeSphere(proj, sphereColors, sphereBitmap)
-        drawCountryBorders(countries, proj, borderPath, borderColor, borderStroke, isFlying || (isLowEnd && zoom < 2.5f))
+        drawCountryBorders(countries, proj, lineMesh, borderColorArgb, borderStrokeWidth, isFlying || (isLowEnd && zoom < 2.5f))
         if (showDots && geoGenres.isNotEmpty()) {
             drawGlobeDotsOnly(geoGenres, proj, selectedGenre, isDark, isLowEnd, zoom, dotBasePx, dotMesh)
         }

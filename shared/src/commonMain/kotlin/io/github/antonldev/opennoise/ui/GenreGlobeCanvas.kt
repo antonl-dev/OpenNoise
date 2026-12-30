@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -143,7 +142,6 @@ fun GenreGlobeCanvas(
     )
 
     val borderColor = remember(isDark) { Color(if (isDark) 0x557EA6E0 else 0x553A557A) }
-    val borderStroke = remember(isLowEnd) { Stroke(width = if (isLowEnd) 1.5f else 2.2f) }
     val countryColor = remember(isDark) { if (isDark) Color(0x99B8C8E0) else Color(0x883B4D66) }
     val textMeasurer = rememberTextMeasurer()
     val countryStyle = remember(density) {
@@ -175,7 +173,6 @@ fun GenreGlobeCanvas(
         }
     }
     val sphereBitmap = remember(isDark) { buildSphereBitmap(isDark, sphereColors) }
-    val borderPath = remember { Path() }
     val dotMesh = remember(geoGenres.size) { DotMeshBuffer(geoGenres.size.coerceAtLeast(1)) }
     val labelShownFlags = remember(geoGenres.size) { BooleanArray(geoGenres.size.coerceAtLeast(1)) }
     val scratch = remember(effectiveCountries.size) { GlobeScratchBuffers(effectiveCountries.size.coerceAtLeast(1)) }
@@ -430,14 +427,16 @@ internal fun DrawScope.drawGlobeSphere(
 internal fun DrawScope.drawCountryBorders(
     countries: List<CountryBorder>,
     proj: GlobeProjection,
-    path: Path,
-    color: Color,
-    stroke: Stroke,
+    lineMesh: LineMeshBuffer,
+    colorArgb: Int,
+    strokeWidth: Float,
     decimate: Boolean,
 ) {
-    path.reset()
-    var hasSegments = false
+    lineMesh.segmentCount = 0
     val minSegDistSq = if (decimate) 9f else 4f
+    val margin = 24f
+    val maxW = size.width + margin
+    val maxH = size.height + margin
     for (c in 0 until countries.size) {
         val country = countries[c]
         if (proj.projectZ(country.centerUx, country.centerUy, country.centerUz) < -0.45f) continue
@@ -456,7 +455,6 @@ internal fun DrawScope.drawCountryBorders(
                     val sx = proj.projectX(ux, uz)
                     val sy = proj.projectY(ux, uy, uz)
                     if (!hasPrev) {
-                        path.moveTo(sx, sy)
                         prevX = sx
                         prevY = sy
                         hasPrev = true
@@ -464,10 +462,15 @@ internal fun DrawScope.drawCountryBorders(
                         val dx = sx - prevX
                         val dy = sy - prevY
                         if (dx * dx + dy * dy >= minSegDistSq) {
-                            path.lineTo(sx, sy)
+                            val offScreen = (prevX < -margin && sx < -margin) ||
+                                (prevX > maxW && sx > maxW) ||
+                                (prevY < -margin && sy < -margin) ||
+                                (prevY > maxH && sy > maxH)
+                            if (!offScreen) {
+                                lineMesh.addSegment(prevX, prevY, sx, sy)
+                            }
                             prevX = sx
                             prevY = sy
-                            hasSegments = true
                         }
                     }
                 } else {
@@ -477,9 +480,7 @@ internal fun DrawScope.drawCountryBorders(
             }
         }
     }
-    if (hasSegments) {
-        drawPath(path = path, color = color, style = stroke)
-    }
+    drawLineMesh(lineMesh, colorArgb, strokeWidth)
 }
 
 private fun DrawScope.drawCountryNames(
