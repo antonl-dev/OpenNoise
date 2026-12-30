@@ -174,6 +174,12 @@ fun GenreGlobeCanvas(
     val upperCountryNames = remember(effectiveCountries) {
         effectiveCountries.map { it.name.uppercase() }
     }
+    val countryLayouts = remember(upperCountryNames, countryStyle) {
+        arrayOfNulls<TextLayoutResult>(upperCountryNames.size)
+    }
+    val labelLayouts = remember(geoGenres, labelStyle) {
+        arrayOfNulls<TextLayoutResult>(geoGenres.size)
+    }
     val sphereColors = remember(isDark) {
         if (isDark) {
             listOf(Color(0xFF0A1426), Color(0xFF060B16), Color(0xFF132645))
@@ -189,13 +195,13 @@ fun GenreGlobeCanvas(
 
     LaunchedEffect(upperCountryNames, countryStyle) {
         for (i in 0 until upperCountryNames.size) {
-            measureCached(textMeasurer, countryCache, upperCountryNames[i], countryStyle)
+            countryLayouts[i] = measureCached(textMeasurer, countryCache, upperCountryNames[i], countryStyle)
             if ((i + 1) % 24 == 0) yield()
         }
     }
     LaunchedEffect(geoGenres, labelStyle) {
         for (i in 0 until geoGenres.size) {
-            measureCached(textMeasurer, labelCache, geoGenres[i].genre.name, labelStyle)
+            labelLayouts[i] = measureCached(textMeasurer, labelCache, geoGenres[i].genre.name, labelStyle)
             if ((i + 1) % 24 == 0) yield()
         }
     }
@@ -207,7 +213,7 @@ fun GenreGlobeCanvas(
             camera = camera,
             isDark = isDark,
             showDots = showBackgroundDots,
-            selectedGenre = selectedGenre,
+            selectedGeoIndex = selectedGeoIndex,
             dotBasePx = dotBasePx,
             sphereBitmap = sphereBitmap,
             sphereColors = sphereColors,
@@ -230,6 +236,7 @@ fun GenreGlobeCanvas(
                             height = size.height.toFloat(),
                             textMeasurer = textMeasurer,
                             labelCache = labelCache,
+                            labelLayouts = labelLayouts,
                             labelStyle = labelStyle,
                             tapRadiusPx = tapRadiusPx,
                         )?.let { latestOnSelect(it.genre) }
@@ -252,6 +259,7 @@ fun GenreGlobeCanvas(
                 labelSizePx = labelSizePx,
                 textMeasurer = textMeasurer,
                 labelCache = labelCache,
+                labelLayouts = labelLayouts,
                 labelStyle = labelStyle,
                 dotMesh = dotMesh,
                 labelShownFlags = labelShownFlags,
@@ -263,6 +271,7 @@ fun GenreGlobeCanvas(
                         proj = proj,
                         textMeasurer = textMeasurer,
                         countryCache = countryCache,
+                        countryLayouts = countryLayouts,
                         countryStyle = countryStyle,
                         countryColor = countryColor,
                         scratch = scratch,
@@ -500,6 +509,7 @@ private fun DrawScope.drawCountryNames(
     proj: GlobeProjection,
     textMeasurer: TextMeasurer,
     countryCache: MutableMap<String, TextLayoutResult>,
+    countryLayouts: Array<TextLayoutResult?>,
     countryStyle: TextStyle,
     countryColor: Color,
     scratch: GlobeScratchBuffers,
@@ -530,7 +540,8 @@ private fun DrawScope.drawCountryNames(
         placedX[placedCount] = sx
         placedY[placedCount] = sy
         placedCount++
-        val layout = measureCached(textMeasurer, countryCache, upperNames[i], countryStyle)
+        val layout = countryLayouts[i]
+            ?: measureCached(textMeasurer, countryCache, upperNames[i], countryStyle).also { countryLayouts[i] = it }
         drawText(
             textLayoutResult = layout,
             color = countryColor,
@@ -542,7 +553,7 @@ private fun DrawScope.drawCountryNames(
 internal fun DrawScope.drawGlobeDotsOnly(
     geoGenres: List<GeoGenre>,
     proj: GlobeProjection,
-    selectedGenre: Genre?,
+    selectedGeoIndex: Int,
     isDark: Boolean,
     isLowEnd: Boolean,
     zoom: Float,
@@ -554,7 +565,7 @@ internal fun DrawScope.drawGlobeDotsOnly(
     val thinDots = isLowEnd && zoom < 2.0f
     for (i in 0 until geoGenres.size) {
         val g = geoGenres[i]
-        val isSelected = g.genre == selectedGenre
+        val isSelected = i == selectedGeoIndex
         if (thinDots && !isSelected && g.priority % 2 != 0) continue
         val rz = proj.projectZ(g.ux, g.uy, g.uz)
         if (rz <= 0.04f) continue
@@ -582,6 +593,7 @@ private fun DrawScope.drawGeoGenreNodes(
     labelSizePx: Float,
     textMeasurer: TextMeasurer,
     labelCache: MutableMap<String, TextLayoutResult>,
+    labelLayouts: Array<TextLayoutResult?>,
     labelStyle: TextStyle,
     dotMesh: DotMeshBuffer,
     labelShownFlags: BooleanArray,
@@ -642,7 +654,9 @@ private fun DrawScope.drawGeoGenreNodes(
             val sy = proj.projectY(g.ux, g.uy, g.uz)
             if (sx < -80f || sx > size.width + 80f || sy < 80f || sy > size.height - 80f) continue
 
-            val halfW = measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).size.width / 2f + 16f
+            val layout = labelLayouts[i]
+                ?: measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).also { labelLayouts[i] = it }
+            val halfW = layout.size.width / 2f + 16f
             if (overlapsPlacedLabel(sx, sy, halfW, minGapY, placedX, placedY, placedHalfW, placedCount)) continue
 
             labelShownFlags[i] = true
@@ -663,7 +677,7 @@ private fun DrawScope.drawGeoGenreNodes(
         val thinDots = isLowEnd && zoom < 2.0f
         for (i in 0 until geoGenres.size) {
             val g = geoGenres[i]
-            val isSelected = i == selectedIdx || g.genre == selectedGenre
+            val isSelected = i == selectedIdx
             if (thinDots && !isSelected && g.priority % 2 != 0) continue
             val rz = proj.projectZ(g.ux, g.uy, g.uz)
             if (rz <= 0.04f) continue
@@ -693,7 +707,8 @@ private fun DrawScope.drawGeoGenreNodes(
         val g = geoGenres[idx]
         val sx = placedX[j]
         val sy = placedY[j]
-        val layout = measureCached(textMeasurer, labelCache, g.genre.name, labelStyle)
+        val layout = labelLayouts[idx]
+            ?: measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).also { labelLayouts[idx] = it }
         if (idx == selectedIdx) {
             drawSelectedGenrePill(
                 genre = g.genre,
@@ -807,6 +822,7 @@ private fun findTappedGeoGenre(
     height: Float,
     textMeasurer: TextMeasurer,
     labelCache: MutableMap<String, TextLayoutResult>,
+    labelLayouts: Array<TextLayoutResult?>,
     labelStyle: TextStyle,
     tapRadiusPx: Float,
 ): GeoGenre? {
@@ -829,7 +845,9 @@ private fun findTappedGeoGenre(
         if (zoom >= 3.0f && rz > 0.28f) {
             val lAlpha = ((zoom - (3.0f + (g.priority % 4) * 0.45f)) / 0.65f).coerceIn(0f, 1f)
             if (lAlpha > 0.15f) {
-                val halfW = (measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
+                val layout = labelLayouts[i]
+                    ?: measureCached(textMeasurer, labelCache, g.genre.name, labelStyle).also { labelLayouts[i] = it }
+                val halfW = (layout.size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
                 if (dx <= halfW) {
                     val score = hypot(dx * 0.35f, dy)
                     if (score < bestLabelScore) {

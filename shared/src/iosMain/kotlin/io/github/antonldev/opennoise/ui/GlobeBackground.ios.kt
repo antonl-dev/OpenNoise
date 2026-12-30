@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import io.github.antonldev.opennoise.model.CountryBorder
-import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.GeoGenre
 
 @Composable
@@ -18,7 +17,7 @@ internal actual fun GlobeBackgroundLayer(
     camera: GlobeCameraState,
     isDark: Boolean,
     showDots: Boolean,
-    selectedGenre: Genre?,
+    selectedGeoIndex: Int,
     dotBasePx: Float,
     sphereBitmap: ImageBitmap,
     sphereColors: List<Color>,
@@ -39,7 +38,7 @@ internal actual fun GlobeBackgroundLayer(
         drawGlobeSphere(proj, sphereColors, sphereBitmap)
         drawCountryBorders(countries, proj, lineMesh, borderColorArgb, borderStrokeWidth, isFlying || (isLowEnd && zoom < 2.5f))
         if (showDots && geoGenres.isNotEmpty()) {
-            drawGlobeDotsOnly(geoGenres, proj, selectedGenre, isDark, isLowEnd, zoom, dotBasePx, dotMesh)
+            drawGlobeDotsOnly(geoGenres, proj, selectedGeoIndex, isDark, isLowEnd, zoom, dotBasePx, dotMesh)
         }
     }
 }

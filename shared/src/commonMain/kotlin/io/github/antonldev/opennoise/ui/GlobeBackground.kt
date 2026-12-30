@@ -5,7 +5,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import io.github.antonldev.opennoise.model.CountryBorder
-import io.github.antonldev.opennoise.model.Genre
 import io.github.antonldev.opennoise.model.GeoGenre
 
 /**
@@ -18,7 +17,7 @@ internal expect fun GlobeBackgroundLayer(
     camera: GlobeCameraState,
     isDark: Boolean,
     showDots: Boolean,
-    selectedGenre: Genre?,
+    selectedGeoIndex: Int,
     dotBasePx: Float,
     sphereBitmap: ImageBitmap,
     sphereColors: List<Color>,
