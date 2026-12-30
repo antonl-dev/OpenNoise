@@ -107,6 +107,7 @@ fun OpenNoiseScreen(
     val focusManager = LocalFocusManager.current
     val palette = remember(isDark) { buildPalette(isDark) }
     val installedClients = remember { getInstalledMusicClients() }
+    val geoGenreNames = remember(geoGenres) { geoGenres.mapTo(HashSet(geoGenres.size)) { it.genre.name } }
     val hazeState = rememberHazeState()
     val activeHazeState = if (effectiveLowEnd || !settings.blurHud) null else hazeState
     val performHaptic = rememberHapticPerformer()
@@ -271,6 +272,7 @@ fun OpenNoiseScreen(
                 selectedGenre = selectedGenre,
                 favoriteNames = favoriteNames,
                 installedClients = installedClients,
+                geoGenreNames = geoGenreNames,
                 defaultClient = settings.defaultClient,
                 isGlobeMode = isGlobeMode,
                 isLowEnd = effectiveLowEnd,
@@ -281,7 +283,7 @@ fun OpenNoiseScreen(
                     performHaptic(HapticKind.CLICK)
                     val nextGlobe = !isGlobeMode
                     isGlobeMode = nextGlobe
-                    if (!nextGlobe || selectedGenre?.let { sel -> geoGenres.any { it.genre.name == sel.name } } == true) {
+                    if (!nextGlobe || selectedGenre?.name in geoGenreNames) {
                         selectedGenre?.let { viewModel.centerOnGenre(it) }
                     }
                 },

@@ -99,6 +99,7 @@ fun MiniPlayerOverlay(
     selectedGenre: Genre?,
     favoriteNames: Set<String>,
     installedClients: List<MusicClient>,
+    geoGenreNames: Set<String>,
     defaultClient: MusicClient?,
     isGlobeMode: Boolean,
     isLowEnd: Boolean = false,
@@ -112,7 +113,6 @@ fun MiniPlayerOverlay(
     modifier: Modifier = Modifier,
 ) {
     val nearbyGenres by viewModel.nearbyGenres.collectAsState()
-    val geoGenres by viewModel.geoGenres.collectAsState()
     val previewTrack by viewModel.previewTrack.collectAsState()
     val previewTracks by viewModel.previewTracks.collectAsState()
     val trackIndex by viewModel.trackIndex.collectAsState()
@@ -123,7 +123,7 @@ fun MiniPlayerOverlay(
 
     val content: @Composable () -> Unit = {
         selectedGenre?.let { genre ->
-            val isOnGlobe = !isGlobeMode || geoGenres.any { it.genre.name == genre.name }
+            val isOnGlobe = !isGlobeMode || genre.name in geoGenreNames
             GenrePreviewCard(
                 genre = genre,
                 isFavorite = genre.name in favoriteNames,

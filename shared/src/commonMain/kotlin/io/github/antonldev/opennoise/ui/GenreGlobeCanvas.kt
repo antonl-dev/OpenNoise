@@ -131,10 +131,19 @@ fun GenreGlobeCanvas(
     val camera = remember { GlobeCameraState() }
     val latestGeoGenres by rememberUpdatedState(geoGenres)
     val latestOnSelect by rememberUpdatedState(onSelectGenre)
+    val geoIndexByName = remember(geoGenres) {
+        HashMap<String, Int>(geoGenres.size).apply {
+            for (i in 0 until geoGenres.size) put(geoGenres[i].genre.name, i)
+        }
+    }
+    val selectedGeoIndex = remember(geoIndexByName, selectedGenre) {
+        selectedGenre?.let { geoIndexByName[it.name] } ?: -1
+    }
 
     GlobeFlyToTargetEffect(
         camera = camera,
         geoGenres = geoGenres,
+        geoIndexByName = geoIndexByName,
         cameraTarget = cameraTarget,
         fallbackGenre = selectedGenre,
         isLowEnd = isLowEnd,
@@ -233,6 +242,7 @@ fun GenreGlobeCanvas(
                 geoGenres = geoGenres,
                 proj = proj,
                 selectedGenre = selectedGenre,
+                selectedGeoIndex = selectedGeoIndex,
                 isDark = isDark,
                 showDots = false,
                 showOtherLabels = !isFlying || camera.flyProgress.value >= 0.72f,
@@ -267,6 +277,7 @@ fun GenreGlobeCanvas(
 private fun GlobeFlyToTargetEffect(
     camera: GlobeCameraState,
     geoGenres: List<GeoGenre>,
+    geoIndexByName: Map<String, Int>,
     cameraTarget: OpenNoiseViewModel.CameraTarget?,
     fallbackGenre: Genre?,
     isLowEnd: Boolean,
@@ -274,7 +285,7 @@ private fun GlobeFlyToTargetEffect(
 ) {
     val targetGenre = cameraTarget?.genre ?: fallbackGenre
     LaunchedEffect(cameraTarget, targetGenre, geoGenres) {
-        val target = targetGenre?.let { sel -> geoGenres.firstOrNull { it.genre.name == sel.name } } ?: return@LaunchedEffect
+        val target = targetGenre?.let { sel -> geoIndexByName[sel.name]?.let { geoGenres[it] } } ?: return@LaunchedEffect
         val startLat = camera.rotLatDeg
         val startLon = camera.rotLonDeg
         val startZoom = camera.zoom.coerceAtLeast(0.1f)
@@ -561,6 +572,7 @@ private fun DrawScope.drawGeoGenreNodes(
     geoGenres: List<GeoGenre>,
     proj: GlobeProjection,
     selectedGenre: Genre?,
+    selectedGeoIndex: Int,
     isDark: Boolean,
     showDots: Boolean,
     showOtherLabels: Boolean,
@@ -595,17 +607,16 @@ private fun DrawScope.drawGeoGenreNodes(
     var selectedIdx = -1
 
     selectedGenre?.let { sel ->
-        val idx = geoGenres.indexOfFirst { it.genre == sel }
-        if (idx >= 0) {
-            val g = geoGenres[idx]
+        if (selectedGeoIndex in geoGenres.indices) {
+            val g = geoGenres[selectedGeoIndex]
             val rz = proj.projectZ(g.ux, g.uy, g.uz)
             if (rz > 0.25f) {
                 val sx = proj.projectX(g.ux, g.uz)
                 val sy = proj.projectY(g.ux, g.uy, g.uz)
                 val layout = measureCached(textMeasurer, labelCache, sel.name, labelStyle)
-                labelShownFlags[idx] = true
-                selectedIdx = idx
-                placedIndices[0] = idx
+                labelShownFlags[selectedGeoIndex] = true
+                selectedIdx = selectedGeoIndex
+                placedIndices[0] = selectedGeoIndex
                 placedX[0] = sx
                 placedY[0] = sy
                 placedHalfW[0] = layout.size.width / 2f + 26f

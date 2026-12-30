@@ -97,7 +97,7 @@ fun GenreMapCanvas(
     val tapRadiusPx = with(density) { 28.dp.toPx() }
     val baseTextSizePx = with(density) { (if (largeLabels) 20.dp else 15.dp).toPx() }
     val camera = remember { MapCameraState() }
-    val latestGenres by rememberUpdatedState(genres)
+    val latestBuckets by rememberUpdatedState(buckets)
     val latestOnSelectGenre by rememberUpdatedState(onSelectGenre)
 
     val textMeasurer = rememberTextMeasurer()
@@ -176,7 +176,7 @@ fun GenreMapCanvas(
             }
             .pointerInput(Unit) {
                 handleMapGestures(camera, scope) { tap ->
-                    findTappedGenre(latestGenres, tap, camera, textMeasurer, textCache, baseStyle, tapRadiusPx)?.let {
+                    findTappedGenre(latestBuckets, tap, camera, textMeasurer, textCache, baseStyle, tapRadiusPx)?.let {
                         latestOnSelectGenre(it)
                     }
                 }
@@ -360,7 +360,7 @@ private fun startFling(
 }
 
 private fun findTappedGenre(
-    genres: List<Genre>,
+    buckets: Array<List<Genre>>,
     tap: Offset,
     camera: MapCameraState,
     textMeasurer: TextMeasurer,
@@ -368,25 +368,41 @@ private fun findTappedGenre(
     baseStyle: TextStyle,
     tapRadiusPx: Float,
 ): Genre? {
+    if (buckets.isEmpty()) return null
     val curScale = camera.scale
     val curOffX = camera.offsetX
     val curOffY = camera.offsetY
+    val searchHalfW = 240f
+    val colStart = ((tap.x - searchHalfW - curOffX) / curScale / GenreRepository.BUCKET_WIDTH).toInt()
+        .coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+    val colEnd = ((tap.x + searchHalfW - curOffX) / curScale / GenreRepository.BUCKET_WIDTH).toInt()
+        .coerceIn(0, GenreRepository.BUCKET_COLS - 1)
+    val rowStart = ((tap.y - tapRadiusPx - curOffY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt()
+        .coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
+    val rowEnd = ((tap.y + tapRadiusPx - curOffY) / curScale / GenreRepository.BUCKET_HEIGHT).toInt()
+        .coerceIn(0, GenreRepository.BUCKET_ROWS - 1)
     var bestVisible: Genre? = null
     var bestVisibleScore = Float.MAX_VALUE
-    for (genre in genres) {
-        val alpha = ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
-        if (alpha <= 0.15f) continue
-
-        val dy = abs(genre.y * curScale + curOffY - tap.y)
-        if (dy > tapRadiusPx) continue
-        val dx = abs(genre.x * curScale + curOffX - tap.x)
-        val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
-        val halfW = (layout.size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
-        if (dx <= halfW) {
-            val score = hypot(dx * 0.35f, dy)
-            if (score < bestVisibleScore) {
-                bestVisibleScore = score
-                bestVisible = genre
+    for (r in rowStart..rowEnd) {
+        val rowOffset = r * GenreRepository.BUCKET_COLS
+        for (c in colStart..colEnd) {
+            val bucket = buckets[rowOffset + c]
+            for (i in 0 until bucket.size) {
+                val genre = bucket[i]
+                val alpha = ((curScale - genre.minScale + 0.18f) / 0.55f).coerceIn(0f, 1f)
+                if (alpha <= 0.15f) continue
+                val dy = abs(genre.y * curScale + curOffY - tap.y)
+                if (dy > tapRadiusPx) continue
+                val dx = abs(genre.x * curScale + curOffX - tap.x)
+                val layout = measureCached(textMeasurer, textCache, genre.name, baseStyle)
+                val halfW = (layout.size.width / 2f + 22f).coerceAtLeast(tapRadiusPx)
+                if (dx <= halfW) {
+                    val score = hypot(dx * 0.35f, dy)
+                    if (score < bestVisibleScore) {
+                        bestVisibleScore = score
+                        bestVisible = genre
+                    }
+                }
             }
         }
     }
