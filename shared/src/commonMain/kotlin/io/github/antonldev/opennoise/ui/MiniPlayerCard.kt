@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shuffle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -118,7 +119,6 @@ fun MiniPlayerOverlay(
     val trackIndex by viewModel.trackIndex.collectAsState()
     val isLoadingPreview by viewModel.isLoadingPreview.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
-    val playbackProgress by viewModel.playbackProgress.collectAsState()
     val performHaptic = rememberHapticPerformer()
 
     val content: @Composable () -> Unit = {
@@ -133,7 +133,7 @@ fun MiniPlayerOverlay(
                 trackIndex = trackIndex,
                 isLoading = isLoadingPreview,
                 isPlaying = isPlaying,
-                playbackProgress = playbackProgress,
+                playbackProgressFlow = viewModel.playbackProgress,
                 onSeek = viewModel::seekPreviewTo,
                 onToggleFavorite = {
                     performHaptic(HapticKind.CONFIRM)
@@ -194,7 +194,7 @@ private fun GenrePreviewCard(
     trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
-    playbackProgress: Float,
+    playbackProgressFlow: StateFlow<Float>,
     onSeek: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
     onCenterGenre: () -> Unit,
@@ -247,7 +247,7 @@ private fun GenrePreviewCard(
                 trackIndex = trackIndex,
                 isLoading = isLoading,
                 isPlaying = isPlaying,
-                playbackProgress = playbackProgress,
+                playbackProgressFlow = playbackProgressFlow,
                 onSeek = onSeek,
                 isFavorite = isFavorite,
                 hasNearby = nearbyGenres.isNotEmpty(),
@@ -458,7 +458,7 @@ private fun CompactPlayerCard(
     trackIndex: Int,
     isLoading: Boolean,
     isPlaying: Boolean,
-    playbackProgress: Float,
+    playbackProgressFlow: StateFlow<Float>,
     onSeek: (Float) -> Unit,
     isFavorite: Boolean,
     hasNearby: Boolean,
@@ -651,8 +651,8 @@ private fun CompactPlayerCard(
             }
             if (previewTrack != null) {
                 val barColor = if (isDark) Color.White else onSurface
-                SeekableProgressLine(
-                    progress = playbackProgress,
+                ScopedSeekableProgressLine(
+                    progressFlow = playbackProgressFlow,
                     accentColor = barColor.copy(alpha = 0.75f),
                     trackColor = barColor.copy(alpha = 0.18f),
                     enabled = !isLoading,
@@ -802,4 +802,24 @@ private fun rememberArtworkBitmap(url: String?): ImageBitmap? {
         }
     }
     return bitmap
+}
+
+@Composable
+private fun ScopedSeekableProgressLine(
+    progressFlow: StateFlow<Float>,
+    accentColor: Color,
+    trackColor: Color,
+    enabled: Boolean,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playbackProgress by progressFlow.collectAsState()
+    SeekableProgressLine(
+        progress = playbackProgress,
+        accentColor = accentColor,
+        trackColor = trackColor,
+        enabled = enabled,
+        onSeek = onSeek,
+        modifier = modifier,
+    )
 }

@@ -380,8 +380,11 @@ private fun OpenNoiseSheets(
     updateState: io.github.antonldev.opennoise.data.UpdateState,
 ) {
     if (activeTab == NavTab.FAVORITES) {
+        val favoriteGenres = remember(genres, favoriteNames) {
+            genres.filter { it.name in favoriteNames }
+        }
         FavoritesSheet(
-            favoriteGenres = genres.filter { it.name in favoriteNames },
+            favoriteGenres = favoriteGenres,
             onDismiss = onDismiss,
             onSelectGenre = onSelectFavorite,
         )
