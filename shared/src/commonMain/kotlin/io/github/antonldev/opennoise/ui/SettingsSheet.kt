@@ -55,6 +55,7 @@ fun SettingsSheet(
     onLargeLabelsChange: (Boolean) -> Unit,
     isLowEndDetected: Boolean,
     onPerformanceModeChange: (PerformanceMode) -> Unit,
+    onBlurHudChange: (Boolean) -> Unit,
     installedClients: List<MusicClient>,
     onSelectDefaultClient: (MusicClient?) -> Unit,
     currentVersion: String,
@@ -107,6 +108,13 @@ fun SettingsSheet(
                 isLowEndDetected = isLowEndDetected,
                 secondaryText = secondaryText,
                 onSelect = onPerformanceModeChange,
+            )
+            SettingsToggleRow(
+                title = "Frosted glass HUD",
+                subtitle = "Blur map behind controls (may reduce 3D framerate)",
+                checked = settings.blurHud,
+                secondaryText = secondaryText,
+                onCheckedChange = onBlurHudChange,
             )
             DefaultMusicAppSelector(
                 defaultClient = settings.defaultClient,

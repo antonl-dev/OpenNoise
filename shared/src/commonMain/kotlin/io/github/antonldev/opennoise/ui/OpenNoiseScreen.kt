@@ -108,7 +108,7 @@ fun OpenNoiseScreen(
     val palette = remember(isDark) { buildPalette(isDark) }
     val installedClients = remember { getInstalledMusicClients() }
     val hazeState = rememberHazeState()
-    val activeHazeState = if (effectiveLowEnd) null else hazeState
+    val activeHazeState = if (effectiveLowEnd || !settings.blurHud) null else hazeState
     val performHaptic = rememberHapticPerformer()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -132,7 +132,11 @@ fun OpenNoiseScreen(
         },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { mod -> if (activeHazeState != null) mod.hazeSource(state = activeHazeState) else mod },
+            ) {
                 if (isGlobeMode) {
                     GenreGlobeCanvas(
                         countries = globeCountries,
@@ -396,6 +400,7 @@ private fun OpenNoiseSheets(
             onLargeLabelsChange = viewModel::updateLargeLabels,
             isLowEndDetected = viewModel.isLowEndDevice,
             onPerformanceModeChange = viewModel::updatePerformanceMode,
+            onBlurHudChange = viewModel::updateBlurHud,
             installedClients = installedClients,
             onSelectDefaultClient = viewModel::updateDefaultClient,
             currentVersion = viewModel.currentVersion,

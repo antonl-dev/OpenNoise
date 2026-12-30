@@ -364,6 +364,8 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.4") {
 
     fun updatePerformanceMode(mode: PerformanceMode) = updateSettings(_settings.value.copy(performanceMode = mode))
 
+    fun updateBlurHud(enabled: Boolean) = updateSettings(_settings.value.copy(blurHud = enabled))
+
     private fun updateSettings(updated: AppSettings) {
         _settings.value = updated
         prefs.putBoolean(KEY_AUTO_PLAY, updated.autoPlayOnTap)
@@ -374,6 +376,7 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.4") {
         prefs.putString(KEY_THEME_MODE, updated.themeMode.name)
         prefs.putString(KEY_STARTUP_MODE, updated.startupMode.name)
         prefs.putString(KEY_PERFORMANCE_MODE, updated.performanceMode.name)
+        prefs.putBoolean(KEY_BLUR_HUD, updated.blurHud)
         prefs.putString(KEY_DEFAULT_CLIENT, updated.defaultClient?.name)
     }
 
@@ -404,6 +407,7 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.4") {
             startupMode = startup,
             defaultClient = savedClient,
             performanceMode = perf,
+            blurHud = prefs.getBoolean(KEY_BLUR_HUD, false),
         )
     }
 
@@ -465,6 +469,7 @@ class OpenNoiseViewModel(val currentVersion: String = "0.9.4") {
         const val KEY_STARTUP_MODE = "startup_mode"
         const val KEY_DEFAULT_CLIENT = "default_client"
         const val KEY_PERFORMANCE_MODE = "performance_mode"
+        const val KEY_BLUR_HUD = "blur_hud"
         const val KEY_DISMISSED_UPDATE = "dismissed_update_version"
     }
 }

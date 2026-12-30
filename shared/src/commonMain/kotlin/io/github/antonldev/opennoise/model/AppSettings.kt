@@ -103,4 +103,5 @@ data class AppSettings(
     val startupMode: StartupMode = StartupMode.OVERVIEW,
     val defaultClient: MusicClient? = null,
     val performanceMode: PerformanceMode = PerformanceMode.AUTO,
+    val blurHud: Boolean = false,
 )
