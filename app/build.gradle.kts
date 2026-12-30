@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.antonldev.opennoise"
         minSdk = 24
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.9.4"
+        versionCode = 18
+        versionName = "0.9.5"
     }
 
     signingConfigs {
